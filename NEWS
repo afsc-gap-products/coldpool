@@ -1,3 +1,13 @@
+coldpool 3.6-2 (December 5, 2026)
+----------------------------------------------------------------
+
+NEW FUNCTIONALITY
+
+- cluster_spatraster returns a cophenetic correlation 
+  coefficient (r).
+- kmeans_spatraster() added for k-means clustering on raster
+  stacks.
+
 coldpool 3.6-1 (September 3, 2026)
 ----------------------------------------------------------------
 

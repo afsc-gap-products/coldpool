@@ -77,8 +77,12 @@ cluster_spatraster <-
     # Complete linkage clustering
     x_clust <- hclust(x_dist, method = hclust_method)
     
+    coph_dist <- cophenetic(x_clust)
+    
+    coph_cor <- cor(x_dist, coph_dist)
+    
     plot(x_clust)
     
-    return(list(mat = x_mat, dist = x_dist, clust = x_clust))
+    return(list(mat = x_mat, dist = x_dist, clust = x_clust, coph_cor = coph_cor))
     
   }
