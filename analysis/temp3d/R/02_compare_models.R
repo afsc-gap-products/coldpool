@@ -1,10 +1,10 @@
-min_temp <- -2.2
+min_temp <- -1.8
 
 # Setup
 if(all(survey_definition_id == 47)) {
   utmcrs <- "EPSG:32605"
   region <- "GOA"
-  min_year <- 1993
+  min_year <- 1996
   subarea_levels <- c("Western Gulf of Alaska", "Eastern Gulf of Alaska") # Panel/timeseries order
 }
 
@@ -13,7 +13,7 @@ if(all(survey_definition_id == 52)) {
   region <- "AI"
   min_year <- 1994
   subarea_levels <- c("Western Aleutians", "Central Aleutians", "Eastern Aleutians") # Panel/timeseries order
-  min_temp <- 0 # Temporary solution to work around erroneous AI data
+  min_temp <- 0 # Work around erroneous AI data
 }
 
 haul_data <- readRDS(here::here("data", region, paste0(region, "_akfin_haul.rds"))) |>
@@ -44,24 +44,39 @@ fit_spmod <- function(data,
   model_structure$anis_scale <- 1
   model_structure$npar <- as.numeric(NA)
   
-  for(jj in 1:nrow(model_structure)) {
+  loocv_fits <- vector(mode = "list", length = nrow(model_structure))
+  
+  for(kk in 1:nrow(model_structure)) {
     
     mod_fit <- spmodel::splm(
-      formula = model_structure$formula[[jj]],
+      formula = model_structure$formula[[kk]],
       data = data,
-      spcov_type = model_structure$spcov_type[jj],
-      anisotropy = model_structure$anisotropy[jj],
+      spcov_type = model_structure$spcov_type[kk],
+      anisotropy = model_structure$anisotropy[kk],
       ...
     )
     
-    model_structure$anis_rotate[jj] <- mod_fit$coefficients$spcov[['rotate']]
-    model_structure$anis_scale[jj] <- mod_fit$coefficients$spcov[['scale']]
+    model_structure$anis_rotate[kk] <- mod_fit$coefficients$spcov[['rotate']]
+    model_structure$anis_scale[kk] <- mod_fit$coefficients$spcov[['scale']]
     
-    model_structure$AICc[jj] <- spmodel::AICc(mod_fit)
-    model_structure$convergence[jj] <- mod_fit$optim$convergence
-    model_structure$npar[jj] <- mod_fit$npar
-    model_structure[jj, c("bias", "mspe", "rmspe", "cor2")] <- spmodel::loocv(mod_fit, type = "response")
+    # Make model performance table
+    model_structure$AICc[kk] <- spmodel::AICc(mod_fit)
+    model_structure$convergence[kk] <- mod_fit$optim$convergence
+    model_structure$npar[kk] <- mod_fit$npar
     
+    # Leave-one-out cross validation
+    loocv_results <- spmodel::loocv(mod_fit, type = "response", cv_predict = TRUE)
+    model_structure[kk, c("bias", "mspe", "rmspe", "cor2")] <- loocv_results$stats
+    
+    # Save leave-one-out cross validation fits
+    loocv_predict <- sf::st_drop_geometry(data) |>
+      dplyr::select(-LONGITUDE_DD_END, -LATITUDE_DD_END)
+    loocv_predict[paste0("fit_", all.vars(model_structure$formula[[kk]]))] <- loocv_results$cv_predict
+    loocv_predict$spcov_type <- model_structure$spcov_type[kk]
+    loocv_predict$formula <- model_structure$formula[kk]
+    loocv_predict$anisotropy <- model_structure$anisotropy[kk]
+    loocv_fits[[kk]] <- loocv_predict
+      
   }
   
   # Identify the most parsimonious model
@@ -79,7 +94,7 @@ fit_spmod <- function(data,
   
   model_structure$id <- NULL
   
-  return(model_structure)
+  return(list(model_structure = model_structure, loocv_fits = loocv_fits))
   
 }
 
@@ -117,26 +132,34 @@ unique_years <- sort(unique(haul_data$YEAR))
 
 model_performance_table <- data.frame()
 
+loocv_bt <- vector(mode = "list", length = length(unique_years))
+loocv_sst <- vector(mode = "list", length = length(unique_years))
+
 for(jj in 1:length(unique_years)) {
   
   message(Sys.time(), " - Region: ", region, ", Year: ", unique_years[jj])
   
-  # Fit gear temperature models in UTM
-  model_performance_table <- fit_spmod(
+  gt_fits <-
+    fit_spmod(
     data = dplyr::filter(haul_data, YEAR == unique_years[jj]),
     spcov_type = c("exponential", "circular", "gaussian", "spherical", "matern"),
-    model_formula = c(GEAR_TEMPERATURE_C ~ 1, 
-                      GEAR_TEMPERATURE_C ~ DEPTH_M, 
-                      GEAR_TEMPERATURE_C ~ DEPTH_M + I(DEPTH_M^2), 
+    model_formula = c(GEAR_TEMPERATURE_C ~ 1,
+                      GEAR_TEMPERATURE_C ~ DEPTH_M,
+                      GEAR_TEMPERATURE_C ~ DEPTH_M + I(DEPTH_M^2),
                       GEAR_TEMPERATURE_C ~ I(log(DEPTH_M))),
-    anisotropy = c(TRUE, FALSE), 
+    anisotropy = c(TRUE, FALSE),
     estmethod = "ml"
-  ) |>
+  )
+  
+  loocv_bt[[jj]] <- do.call(what = dplyr::bind_rows, args = gt_fits$loocv_fits)
+  
+  # Fit gear temperature models in UTM
+  model_performance_table <- gt_fits$model_structure |>
     dplyr::mutate(YEAR = unique_years[jj], layer = "bottom") |>
     dplyr::bind_rows(model_performance_table)
   
-  # Fit surface temperature models in UTM
-  model_performance_table <- fit_spmod(
+  sst_fits <- 
+    fit_spmod(
     data = dplyr::filter(haul_data, YEAR == unique_years[jj]),
     spcov_type = c("exponential", "circular", "gaussian", "spherical", "matern"),
     model_formula = c(SURFACE_TEMPERATURE_C ~ 1, 
@@ -145,7 +168,12 @@ for(jj in 1:length(unique_years)) {
                       SURFACE_TEMPERATURE_C ~ I(log(DEPTH_M))),
     anisotropy = c(TRUE, FALSE), 
     estmethod = "ml"
-  ) |>
+  )
+  
+  loocv_sst[[jj]] <- do.call(what = dplyr::bind_rows, args = sst_fits$loocv_fits)
+  
+  # Fit surface temperature models in UTM
+  model_performance_table <- sst_fits$model_structure |>
     dplyr::mutate(YEAR = unique_years[jj], layer = "surface") |>
     dplyr::bind_rows(model_performance_table)
   
@@ -155,3 +183,9 @@ model_performance_table$region <- region
 
 saveRDS(object = model_performance_table,  
         file = here::here("output", region, paste0(region, "_splm_interp_performance.rds")))
+
+saveRDS(object = loocv_sst,  
+        file = here::here("output", region, paste0(region, "_splm_sst_loocv.rds")))
+
+saveRDS(object = loocv_bt,  
+        file = here::here("output", region, paste0(region, "_splm_bt_loocv.rds")))

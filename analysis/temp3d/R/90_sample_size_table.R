@@ -1,17 +1,11 @@
 library(coldpool)
 library(lubridate)
 
-channel <- coldpool::get_connected(schema = "AFSC")
 
-haul_dat <- RODBC::sqlQuery(
-  channel = channel,
-  query = "select h.*, c.survey_definition_id, c.year 
-  from 
-  gap_products.akfin_haul h,
-  gap_products.akfin_cruise c 
-  where c.survey_definition_id in (47, 52) 
-  and h.cruisejoin = c.cruisejoin"
-) |>
+haul_dat <- dplyr::bind_rows(
+  readRDS(file = here::here("data", "AI", "ai_akfin_haul.rds")),
+  readRDS(file = here::here("data", "GOA", "goa_akfin_haul.rds")) 
+  ) |>
   dplyr::filter(!is.na(GEAR_TEMPERATURE_C))
 
 sample_size_table <- haul_dat |> 
@@ -31,7 +25,7 @@ sample_size_table <- haul_dat |>
     max_dt = max(DATE_TIME_START)
   ) |>
   dplyr::arrange(region, YEAR) |>
-  dplyr::mutate(`Depth range` = paste0(min_depth, "-", max_depth),
+  dplyr::mutate(`Depth range (m)` = paste0(min_depth, "-", max_depth),
                 Dates = paste0(
                   lubridate::month(min_dt, abbr = TRUE, label = TRUE), " ", lubridate::day(min_dt),
                   "-",
@@ -41,14 +35,16 @@ sample_size_table <- haul_dat |>
     Region = region,
     Year = YEAR,
     Hauls = n,
-    Dates
+    Dates,
+    `Depth range (m)`
   )
 
 sample_size_table
 
 # Exclude 1990 GOA and 1991 AI surveys because of small and very spatially unbalanced sample sizes
+# and 1993 GOA because sampling went through September
 
-sample_size_table <- dplyr::filter(sample_size_table, Year >= 1993)
+sample_size_table <- dplyr::filter(sample_size_table, Year >= 1994)
 
 write.csv(
   sample_size_table, 

@@ -1,4 +1,5 @@
 library(coldpool)
+library(patchwork)
 
 model_performance_table <- 
   readRDS(
@@ -108,21 +109,26 @@ p_rmspe_st <-
   facet_grid(region~form_lab, scales = "free_y") +
   theme_bw()
 
-p_legend <- cowplot::get_legend(p_rmspe_bt, return_all = TRUE)
-
 p_annual_rmspe_grid <- 
-  cowplot::plot_grid(
-    cowplot::plot_grid(
-      p_rmspe_st + 
-        theme(legend.position = "none", axis.title.x = element_blank()),
-      p_rmspe_bt + theme(legend.position = "none"),
-      nrow = 2,
-      align = "v"
-    ),
-    p_legend,
-    ncol = 2,
-    rel_widths = c(0.85, 0.15)
-  )
+  (p_rmspe_st + theme(axis.title.x = element_blank())) / 
+  p_rmspe_bt + 
+  plot_layout(guides = "collect")
+
+# p_legend <- cowplot::get_legend(p_rmspe_bt, return_all = TRUE)
+# 
+# p_annual_rmspe_grid <- 
+#   cowplot::plot_grid(
+#     cowplot::plot_grid(
+#       p_rmspe_st + 
+#         theme(legend.position = "none", axis.title.x = element_blank()),
+#       p_rmspe_bt + theme(legend.position = "none"),
+#       nrow = 2,
+#       align = "v"
+#     ),
+#     p_legend,
+#     ncol = 2,
+#     rel_widths = c(0.85, 0.15)
+#   )
 
 png(
   here::here("plots", "rmspe_annual_grid.png"), 
