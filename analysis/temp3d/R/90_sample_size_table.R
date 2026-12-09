@@ -25,10 +25,10 @@ sample_size_table <- haul_dat |>
     max_dt = max(DATE_TIME_START)
   ) |>
   dplyr::arrange(region, YEAR) |>
-  dplyr::mutate(`Depth range (m)` = paste0(min_depth, "-", max_depth),
+  dplyr::mutate(`Depth range (m)` = paste0(min_depth, "–", max_depth),
                 Dates = paste0(
                   lubridate::month(min_dt, abbr = TRUE, label = TRUE), " ", lubridate::day(min_dt),
-                  "-",
+                  "–",
                   lubridate::month(max_dt, abbr = TRUE, label = TRUE), " ", lubridate::day(max_dt)
                 )) |>
   dplyr::select(

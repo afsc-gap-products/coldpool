@@ -10,14 +10,12 @@ for(ii in sid) {
   
 # Setup
 if(all(survey_definition_id == 47)) {
-  utmcrs <- "EPSG:32605"
   region <- "GOA"
   min_year <- 1996
   subarea_levels <- c("Western Gulf of Alaska", "Eastern Gulf of Alaska") # Panel/timeseries order
 }
 
 if(all(survey_definition_id == 52)) {
-  utmcrs <- "EPSG:32660"
   region <- "AI"
   min_year <- 1994
   subarea_levels <- c("Western Aleutians", "Central Aleutians", "Eastern Aleutians") # Panel/timeseries order
@@ -54,9 +52,8 @@ haul_data <-
   )
 
 # Remove late July-August central AI hauls from near Seguam and Amukta Passes
-
 if(region == "AI") {
-  dplyr::filter(haul_data, lubridate::yday(DATE_TIME_START) > 205, LONGITUDE_DD_START < 0)
+  haul_data <- dplyr::filter(haul_data, !(lubridate::yday(DATE_TIME_START) > 205 & LONGITUDE_DD_START < 0))
 }
 
 saveRDS(haul_data, file = here::here("data", region, paste0(region, "_akfin_haul.rds")))

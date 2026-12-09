@@ -1,4 +1,4 @@
-min_temp <- -1.8
+min_temp <- -1.9
 
 # Setup
 if(all(survey_definition_id == 47)) {
@@ -71,7 +71,10 @@ fit_spmod <- function(data,
     # Save leave-one-out cross validation fits
     loocv_predict <- sf::st_drop_geometry(data) |>
       dplyr::select(-LONGITUDE_DD_END, -LATITUDE_DD_END)
-    loocv_predict[paste0("fit_", all.vars(model_structure$formula[[kk]]))] <- loocv_results$cv_predict
+    
+    loocv_predict <- loocv_predict[!is.na(loocv_predict[[all.vars(model_structure$formula[[kk]])[1]]]), ]
+    
+    loocv_predict[paste0("fit_", all.vars(model_structure$formula[[kk]][1]))] <- loocv_results$cv_predict
     loocv_predict$spcov_type <- model_structure$spcov_type[kk]
     loocv_predict$formula <- model_structure$formula[kk]
     loocv_predict$anisotropy <- model_structure$anisotropy[kk]
@@ -141,39 +144,47 @@ for(jj in 1:length(unique_years)) {
   
   gt_fits <-
     fit_spmod(
-    data = dplyr::filter(haul_data, YEAR == unique_years[jj]),
-    spcov_type = c("exponential", "circular", "gaussian", "spherical", "matern"),
-    model_formula = c(GEAR_TEMPERATURE_C ~ 1,
-                      GEAR_TEMPERATURE_C ~ DEPTH_M,
-                      GEAR_TEMPERATURE_C ~ DEPTH_M + I(DEPTH_M^2),
-                      GEAR_TEMPERATURE_C ~ I(log(DEPTH_M))),
-    anisotropy = c(TRUE, FALSE),
-    estmethod = "ml"
-  )
+      data = dplyr::filter(haul_data, YEAR == unique_years[jj]),
+      spcov_type = c("exponential", "circular", "spherical", "matern"),
+      model_formula = c(
+        GEAR_TEMPERATURE_C ~ 1,
+        GEAR_TEMPERATURE_C ~ DEPTH_M,
+        GEAR_TEMPERATURE_C ~ DEPTH_M + I(DEPTH_M^2),
+        GEAR_TEMPERATURE_C ~ I(log(DEPTH_M)),
+        GEAR_TEMPERATURE_C ~ I(log(DEPTH_M)) + I(log(DEPTH_M)^2)
+      ),
+      anisotropy = c(TRUE, FALSE),
+      estmethod = "ml"
+    )
   
   loocv_bt[[jj]] <- do.call(what = dplyr::bind_rows, args = gt_fits$loocv_fits)
   
   # Fit gear temperature models in UTM
-  model_performance_table <- gt_fits$model_structure |>
+  model_performance_table <- 
+    gt_fits$model_structure |>
     dplyr::mutate(YEAR = unique_years[jj], layer = "bottom") |>
     dplyr::bind_rows(model_performance_table)
   
   sst_fits <- 
     fit_spmod(
-    data = dplyr::filter(haul_data, YEAR == unique_years[jj]),
-    spcov_type = c("exponential", "circular", "gaussian", "spherical", "matern"),
-    model_formula = c(SURFACE_TEMPERATURE_C ~ 1, 
-                      SURFACE_TEMPERATURE_C ~ DEPTH_M, 
-                      SURFACE_TEMPERATURE_C ~ DEPTH_M + I(DEPTH_M^2), 
-                      SURFACE_TEMPERATURE_C ~ I(log(DEPTH_M))),
-    anisotropy = c(TRUE, FALSE), 
-    estmethod = "ml"
-  )
+      data = dplyr::filter(haul_data, YEAR == unique_years[jj]),
+      spcov_type = c("exponential", "circular", "spherical", "matern"),
+      model_formula = c(
+        SURFACE_TEMPERATURE_C ~ 1, 
+        SURFACE_TEMPERATURE_C ~ DEPTH_M, 
+        SURFACE_TEMPERATURE_C ~ DEPTH_M + I(DEPTH_M^2), 
+        SURFACE_TEMPERATURE_C ~ I(log(DEPTH_M)),
+        SURFACE_TEMPERATURE_C ~ I(log(DEPTH_M)) + I(log(DEPTH_M)^2)
+      ),
+      anisotropy = c(TRUE, FALSE), 
+      estmethod = "ml"
+    )
   
   loocv_sst[[jj]] <- do.call(what = dplyr::bind_rows, args = sst_fits$loocv_fits)
   
   # Fit surface temperature models in UTM
-  model_performance_table <- sst_fits$model_structure |>
+  model_performance_table <- 
+    sst_fits$model_structure |>
     dplyr::mutate(YEAR = unique_years[jj], layer = "surface") |>
     dplyr::bind_rows(model_performance_table)
   

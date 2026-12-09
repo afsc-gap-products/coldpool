@@ -297,9 +297,7 @@ build_layer_eof_panel <- function(eof_plot_list, layer_title) {
 }
 
 
-# ==============================================================================
-# 1. GOA Bottom Temperature (BT) & Surface Temperature (SST)
-# ==============================================================================
+# GOA EOFs
 goa_bt <- terra::unwrap(readRDS(file = here::here("output", "GOA_bt.rds")))
 goa_bt <- goa_bt[[!(names(goa_bt) == "2001")]]
 
@@ -348,7 +346,7 @@ goa_sst_eof2_plot <- plot_eof(
   normalize_eof = TRUE
 )
 
-# Stack GOA BT (2 EOFs) and SST (2 EOFs) vertically at 169 mm width
+# Stack BT and SST 
 p_goa_bt_panel <- build_layer_eof_panel(
   eof_plot_list = list(goa_bt_eof1_plot, goa_bt_eof2_plot),
   layer_title = "Bottom Temperature"
@@ -383,9 +381,7 @@ print(p_goa_eof_scree)
 dev.off()
 
 
-# ==============================================================================
-# 2. AI Bottom Temperature (BT) & Surface Temperature (SST)
-# ==============================================================================
+# AI EOFs ----
 ai_bt <- terra::unwrap(readRDS(file = here::here("output", "AI_bt.rds")))
 
 ai_bt_eof <- run_eof_cellwise(
@@ -440,7 +436,7 @@ ai_sst_eof2_plot <- plot_eof(
 #   normalize_eof = TRUE
 # )
 
-# Stack EOF plots
+# Combine GOA and AI in a single plot
 p_ai_bt_panel <- build_layer_eof_panel(
   eof_plot_list = list(ai_bt_eof1_plot, ai_bt_eof2_plot),
   layer_title = "Bottom Temperature"

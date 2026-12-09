@@ -33,15 +33,6 @@ make_path <- function(lon, lat, id, current_type, n = 90) {
   )
 }
 
-# Anticyclonic eddies
-make_eddy <- function(lon0, lat0, r_lat, id, current_type = "Anticyclonic Mesoscale Eddies", n = 60) {
-  theta <- seq(pi / 2, -1.35 * pi, length.out = n)
-  r_lon <- r_lat / cos(lat0 * pi / 180)
-  lon <- lon0 + r_lon * cos(theta)
-  lat <- lat0 + r_lat * sin(theta)
-  make_path(lon, lat, id = id, current_type = current_type, n = n)
-}
-
 # Bounding box for AEA
 make_bbox_3338 <- function(lon1, lon2, lat1, lat2, n = 60) {
   l1 <- ifelse(lon1 < 0, lon1 + 360, lon1)
@@ -71,11 +62,12 @@ map_layers <- akgfmaps::get_base_layers(
 
 land_proj <- map_layers$akland
 
-# Bathymetry reclassified into discrete shelf, slope, and basin depth intervals
+# Bathymetry from akgfmaps
 bathy_raw <- terra::rast(
   system.file("extdata", "bathymetry.gpkg", package = "akgfmaps")
 )
 
+# Classify depth breaks
 rcl_mat <- matrix(
   c(
     0,  100, 1,
@@ -117,50 +109,49 @@ bathy_colors <- c(
   "> 5,000 m"     = "#234166"
 )
 
-# High-contrast non-blue palette across both maps (distinct from blue-cyan bathymetry)
+# Set colors (BSC restored; NPC and Canyon/Strait Shelf Exchange removed)
 current_colors <- c(
-  "Alaska Coastal Current (ACC)"         = "#86EFAC",
-  "Alaska Current"                       = "#F97316",
+  "Alaska Coastal Current (ACC)"         = "#F97316",
+  "Alaska Current"                       = "#86EFAC",
   "Alaskan Stream"                       = "#F472B6",
   "Aleutian North Slope Current (ANSC)"  = "#FACC15",
-  "Bering Slope Current (BSC)"           = "#4ADE80",
-  "North Pacific Current"                = "#C084FC",
+  "Bering Slope Current (BSC)"           = "#C084FC",
   "Alaska Gyre"                          = "#D90429",
   "Northward Pass Inflow"                = "#9F1239",
   "Eastward Flow (Near Strait / Buldir)" = "#FED7AA",
-  "Bowers Ridge Eastern-Flank Flow"      = "#E9D5FF",
-  "Canyon / Strait Shelf Exchange"       = "#111827",
-  "Anticyclonic Mesoscale Eddies"        = "#FBBF24"
+  "Bowers Ridge Eastern-Flank Flow"      = "#E9D5FF"
 )
 
+# Set widths
 current_widths <- c(
-  "Alaska Coastal Current (ACC)"         = 1.20,
-  "Alaska Current"                       = 1.40,
-  "Alaskan Stream"                       = 1.35,
-  "Aleutian North Slope Current (ANSC)"  = 1.35,
-  "Bering Slope Current (BSC)"           = 1.25,
-  "North Pacific Current"                = 1.00,
-  "Alaska Gyre"                          = 0.90,
-  "Northward Pass Inflow"                = 1.00,
-  "Eastward Flow (Near Strait / Buldir)" = 1.05,
-  "Bowers Ridge Eastern-Flank Flow"      = 0.90,
-  "Canyon / Strait Shelf Exchange"       = 0.75,
-  "Anticyclonic Mesoscale Eddies"        = 0.85
+  "Alaska Coastal Current (ACC)"         = 0.85,
+  "Alaska Current"                       = 0.95,
+  "Alaskan Stream"                       = 0.90,
+  "Aleutian North Slope Current (ANSC)"  = 0.90,
+  "Bering Slope Current (BSC)"           = 0.85,
+  "Alaska Gyre"                          = 0.65,
+  "Northward Pass Inflow"                = 0.70,
+  "Eastward Flow (Near Strait / Buldir)" = 0.75,
+  "Bowers Ridge Eastern-Flank Flow"      = 0.65
 )
 
-# Shared map builder
-build_circulation_map <- function(currents_df, locations_df, bathy_sf = NULL, bathy_rast = NULL,
-                                  survey_area,
-                                  bbox_3338, title = NULL, subtitle = NULL,
-                                  caption = NULL, seed = 42,
-                                  lat_breaks,
-                                  lon_breaks) {
+# Map builder function
+build_circulation_map <- function(
+    currents_df, locations_df, bathy_sf = NULL, bathy_rast = NULL,
+    survey_area,
+    bbox_3338, title = NULL, subtitle = NULL,
+    caption = NULL, seed = 42,
+    lat_breaks,
+    lon_breaks
+) {
   loc_coords <- project_points(locations_df)
   if (!"nudge_x" %in% names(loc_coords)) loc_coords$nudge_x <- 0
   if (!"nudge_y" %in% names(loc_coords)) loc_coords$nudge_y <- 0
+  if (!"fontface" %in% names(loc_coords)) loc_coords$fontface <- "bold"
   
   feature_locs <- subset(loc_coords, type == "feature")
-  bathy_crop <- if (!is.null(bathy_rast)) terra::crop(bathy_rast, terra::ext(bbox_3338)) else NULL
+  basin_locs   <- subset(loc_coords, type == "basin")
+  bathy_crop   <- if (!is.null(bathy_rast)) terra::crop(bathy_rast, terra::ext(bbox_3338)) else NULL
   current_levels <- names(current_colors)
   
   plot_currents <- currents_df
@@ -189,7 +180,7 @@ build_circulation_map <- function(currents_df, locations_df, bathy_sf = NULL, ba
     geom_path(
       data = plot_currents,
       aes(x = X, y = Y, group = id, color = current_type, linewidth = current_type),
-      arrow = arrow(length = unit(0.19, "cm"), type = "closed", angle = 24),
+      arrow = arrow(length = unit(0.12, "cm"), type = "closed", angle = 22),
       lineend = "round",
       show.legend = c(colour = TRUE, fill = FALSE, linewidth = FALSE)
     ) +
@@ -220,10 +211,9 @@ build_circulation_map <- function(currents_df, locations_df, bathy_sf = NULL, ba
       seed = seed
     ) +
     geom_text(
-      data = subset(loc_coords, type == "basin"),
-      aes(x = X, y = Y, label = label),
+      data = basin_locs,
+      aes(x = X, y = Y, label = label, fontface = fontface),
       size = 2.45,
-      fontface = "bold",
       color = "#F8FAFC",
       alpha = 0.90
     ) +
@@ -316,8 +306,6 @@ acc_unimak_ai <- subset(
 goa_survey <- dplyr::filter(map_layers$survey.area, SURVEY_DEFINITION_ID == 47)
 
 goa_currents <- rbind(
-  make_path(c(-158.0, -150.0, -142.0, -137.0), c(50.3, 50.7, 51.2, 52.0),
-            id = "npc_main", current_type = "North Pacific Current"),
   make_path(c(-137.0, -135.8, -136.5, -138.8, -142.2, -146.5), c(52.0, 54.3, 56.5, 58.0, 59.0, 59.3),
             id = "alaska_current", current_type = "Alaska Current"),
   make_path(c(-146.5, -150.5, -154.5, -159.0, -164.0, -170.5), c(59.3, 57.6, 55.8, 54.4, 53.2, 51.9),
@@ -327,7 +315,7 @@ goa_currents <- rbind(
   make_path(c(-166.6, -167.6, -170, -172.6, -174.8), c(54.75, 55.4, 56.0, 56.7, 57.5),
             id = "bsc_main", current_type = "Bering Slope Current (BSC)"),
   
-  # ACC: Meandering SE GOA -> W/N GOA -> Shelikof/Unimak, Samalga & S. Kodiak segments
+  # Alaska Coastal Current
   make_path(
     c(-133.70, -134.60, -135.05, -136.10, -136.68, -137.15, -138.50, -140.40, -142.50, -144.60),
     c(54.70, 55.40, 56.15, 56.85, 57.55, 58.10, 58.80, 59.35, 59.70, 59.55),
@@ -341,32 +329,36 @@ goa_currents <- rbind(
     id = "acc_south_kodiak", current_type = "Alaska Coastal Current (ACC)"
   ),
   
-  # Alaska Gyre, anticyclonic eddies & cross-shelf canyon/strait exchanges
-  make_path(c(-143.0, -147.0, -152.0, -153.5, -149.0, -144.0), c(56.8, 57.5, 56.6, 54.3, 53.4, 54.6),
-            id = "alaska_gyre", current_type = "Alaska Gyre"),
-  make_eddy(lon0 = -138.5, lat0 = 56.6, r_lat = 0.65, id = "eddy_se_1"),
-  make_eddy(lon0 = -142.5, lat0 = 57.5, r_lat = 0.75, id = "eddy_n_2"),
-  make_eddy(lon0 = -147.5, lat0 = 56.8, r_lat = 0.80, id = "eddy_w_3"),
-  make_path(c(-135.2, -134.45), c(55.85, 56.35), id = "ex_chatham", current_type = "Canyon / Strait Shelf Exchange"),
-  make_path(c(-137.1, -136.3), c(57.8, 58.2), id = "ex_cross", current_type = "Canyon / Strait Shelf Exchange"),
-  make_path(c(-150.2, -151.4), c(57.5, 58.2), id = "ex_gully1", current_type = "Canyon / Strait Shelf Exchange"),
-  make_path(c(-154.0, -154.8), c(55.9, 56.7), id = "ex_gully2", current_type = "Canyon / Strait Shelf Exchange")
+  # Alaska Gyre
+  make_path(c(-141.5, -145.5, -150.5, -152.0, -147.5, -142.5), c(56.0, 56.7, 55.8, 53.5, 52.6, 53.8),
+            id = "alaska_gyre", current_type = "Alaska Gyre")
 )
 
 goa_locations <- data.frame(
-  lon = c(-134.6, -136.5, -153.3, -154.6, -164.9, -169.4, -166.5, -147.8),
-  lat = c(56.7, 58.1, 57.4, 58.0, 54.45, 52.8, 58.3, 55.5),
+  lon = c(
+    -134.6, -136.5, -137.0, -146.3, -149.1, -153.3, -154.6, -156.4, -164.9, -169.4,
+    -166.5, -147.8
+  ),
+  lat = c(
+    56.7, 58.1, 57.85, 60.4, 59.0, 57.4, 58.0, 55.7, 54.45, 52.8,
+    58.3, 55.5
+  ),
   label = c(
     "Chatham Strait",
     "Cross Sound",
+    "Yakobi\nSea Valley",
+    "Hinchinbrook\nIsland",
+    "Amatuli\nTrough",
     "Kodiak Island",
     "Shelikof Strait",
+    "Shelikof\nSea Valley",
     "Unimak Pass\n(73 m)",
     "Samalga Pass",
-    "Bering Sea",
+    "Eastern\nBering Sea",
     "Gulf of Alaska"
   ),
-  type = c(rep("feature", 6), "basin", "basin")
+  type = c(rep("feature", 10), "basin", "basin"),
+  fontface = c(rep("bold", 10), "bold.italic", "bold.italic")
 )
 
 p_goa <- build_circulation_map(
@@ -390,14 +382,20 @@ ai_currents <- rbind(
   make_path(c(-160.5, -164.5, -169.0, -173.5, -178.5, 176.5, 171.5, 168.0), c(54.5, 53.6, 52.2, 51.5, 51.1, 51.4, 52.0, 52.4),
             id = "alaskan_stream", current_type = "Alaskan Stream"),
   
+  # Branches of the Alaskan Stream flowing northward through Amchitka Pass & Amukta Pass
+  make_path(c(-178.5, -179.15, -179.35, -179.20), c(51.1, 51.45, 51.85, 52.15),
+            id = "alaskan_stream_amchitka", current_type = "Alaskan Stream"),
+  make_path(c(-170.8, -171.4, -171.55, -171.60), c(51.9, 52.15, 52.45, 52.75),
+            id = "alaskan_stream_amukta", current_type = "Alaskan Stream"),
+  
   # Exact GOA ACC Unimak & Samalga streamlines for consistent pass geometry & arrowheads
   acc_unimak_ai,
   acc_samalga_shared,
   
-  # Shortened Near Strait inflow & Buldir Pass inflow + eastward branches
-  make_path(c(171.2, 170.9, 170.5), c(52.2, 53.0, 53.8),
+  # Near Strait inflow & Buldir Pass inflow + eastward branches
+  make_path(c(169.4, 169.6, 169.8), c(52.9, 53.7, 54.5),
             id = "near_strait_basin", current_type = "Northward Pass Inflow"),
-  make_path(c(171.1, 172.3, 173.7, 175.0), c(53.0, 53.35, 53.35, 53.15),
+  make_path(c(169.7, 171.5, 173.5, 175.0), c(53.9, 53.7, 53.5, 53.15),
             id = "near_strait_east", current_type = "Eastward Flow (Near Strait / Buldir)"),
   make_path(c(174.8, 175.1, 175.4), c(51.6, 52.25, 52.85),
             id = "buldir_pass_inflow", current_type = "Northward Pass Inflow"),
@@ -408,38 +406,23 @@ ai_currents <- rbind(
   make_path(c(179.6, -179.9, -179.8), c(53.9, 53.1, 52.3),
             id = "bowers_ridge_east_flank", current_type = "Bowers Ridge Eastern-Flank Flow"),
   
-  # Two-regime ANSC (separate segments, unified label) & Bering Slope Current
+  # ANSC (separate segments, unified label) & Bering Slope Current
   make_path(c(-179.2, -177.8, -176.4, -174.9, -173.4, -172.1), c(52.15, 52.45, 52.15, 52.65, 52.45, 52.65),
             id = "ansc_west", current_type = "Aleutian North Slope Current (ANSC)"),
   make_path(c(-171.6, -170.0, -168.5, -167.2, -166.6), c(52.75, 53.15, 53.65, 54.25, 54.75),
             id = "ansc_east_core", current_type = "Aleutian North Slope Current (ANSC)"),
   make_path(c(-166.6, -167.6, -170, -172.6, -174.8), c(54.75, 55.4, 56.0, 56.7, 57.5),
-            id = "bsc_main", current_type = "Bering Slope Current (BSC)"),
-  make_path(c(-166.6, -165.8, -165.0), c(54.75, 55.2, 55.7),
-            id = "bering_canyon_flux", current_type = "Canyon / Strait Shelf Exchange"),
-  
-  # Central northward pass inflows (Amchitka, Tanaga, Seguam, Amukta)
-  make_path(c(-179.3, -179.3, -179.2), c(51.1, 51.6, 52.15), id = "in_amchitka", current_type = "Northward Pass Inflow"),
-  make_path(c(-177.6, -177.6, -177.6), c(51.3, 51.75, 52.2), id = "in_tanaga", current_type = "Northward Pass Inflow"),
-  make_path(c(-172.7, -172.7, -172.7), c(51.7, 52.15, 52.55), id = "in_seguam", current_type = "Northward Pass Inflow"),
-  make_path(c(-171.5, -171.5, -171.6), c(51.8, 52.3, 52.75), id = "in_amukta", current_type = "Northward Pass Inflow"),
-  
-  # Anticyclonic mesoscale eddies
-  make_eddy(lon0 = -175.5, lat0 = 50.8, r_lat = 0.45, id = "eddy_stream_1"),
-  make_eddy(lon0 = 175.0,  lat0 = 50.8, r_lat = 0.48, id = "eddy_stream_2"),
-  make_eddy(lon0 = -169.3, lat0 = 54.8, r_lat = 0.52, id = "eddy_bsc_1")
+            id = "bsc_main", current_type = "Bering Slope Current (BSC)")
 )
 
 ai_locations <- data.frame(
-  lon = c(170.92, 171.0, 173.71, 175.1, -179.5, -177.6, -172.7, -171.7, -169.2, -165.0, 179.1, 179, -174.0),
-  lat = c(53.08, 52.6, 52.79, 52.2, 51.6, 51.75, 52.2, 52.45, 52.8, 54.35, 54.2, 56.4, 50.6),
+  lon = c(170.92, 169.5, 175.1, -179.5, -172.7, -171.7, -169.2, -165.0, 179.1, 179, -174.0),
+  lat = c(53.08, 53.8, 52.2, 51.6, 52.2, 52.45, 52.8, 54.35, 54.2, 56.4, 50.6),
   label = c(
     "Stalemate Bank",
     "Near Strait\n(~2,000 m)",
-    "Semichi Pass\n(112 m)",
     "Buldir Pass\n(1,050 m)",
     "Amchitka Pass\n(1,268 m)",
-    "Tanaga Pass\n(372 m)",
     "Seguam Pass\n(175 m)",
     "Amukta Pass\n(451 m)",
     "Samalga Pass\n(246 m)",
@@ -448,36 +431,33 @@ ai_locations <- data.frame(
     "Aleutian Basin",
     "Aleutian Trench"
   ),
-  type = c(rep("feature", 10), rep("basin", 3)),
+  type = c(rep("feature", 8), rep("basin", 3)),
+  fontface = rep("bold", 11),
   # Projected offsets (meters in EPSG:3338) placing labels into clear water outside current bands
   nudge_x = c(
     40000,   # Stalemate Bank -> N into open Bering Sea
-    -110000, # Near Strait -> SW below Alaskan Stream
-    80000,   # Semichi Pass -> NE into open Bering Sea
-    -40000,  # Buldir Pass -> S below western eddy
+    -80000,  # Near Strait -> SW below Alaskan Stream
+    -40000,  # Buldir Pass -> S below Alaskan Stream
     -70000,  # Amchitka Pass -> SSW below Alaskan Stream
-    80000,   # Tanaga Pass -> NNE into open Bering Sea
     20000,   # Seguam Pass -> S below Alaskan Stream
     -40000,  # Amukta Pass -> NNW into open Bering Sea
     70000,   # Samalga Pass -> SSE below Alaskan Stream
     120000,  # Unimak Pass -> SSE below Alaskan Stream
     0,       # Bowers Ridge
-    0,       # Bering Sea
+    0,       # Aleutian Basin
     0        # Aleutian Trench
   ),
   nudge_y = c(
     210000,  # Stalemate Bank
     -240000, # Near Strait
-    240000,  # Semichi Pass
-    -290000, # Buldir Pass
+    -250000, # Buldir Pass
     -260000, # Amchitka Pass
-    220000,  # Tanaga Pass
     -260000, # Seguam Pass
     240000,  # Amukta Pass
     -250000, # Samalga Pass
     -250000, # Unimak Pass
     0,       # Bowers Ridge
-    0,       # Bering Sea
+    0,       # Aleutian Basin
     0        # Aleutian Trench
   )
 )
@@ -506,6 +486,3 @@ ggsave(
   units = "mm",
   dpi = 300
 )
-
-
-
