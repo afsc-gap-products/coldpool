@@ -20,7 +20,7 @@ library(ragg)
 # Region-specific scripts (start here if data files exist)
 #---------------------------------------------------------------------------------------------------
 
-# Create GOA layers - This takes ~14 hours
+# Create GOA layers - This takes ~10 hours
 survey_definition_id <- 47
 source("./R/02_compare_models.R")
 
@@ -28,15 +28,18 @@ source("./R/02_compare_models.R")
 survey_definition_id <- 52
 source("./R/02_compare_models.R")
 
+# Evaluate model fit
 source("./R/03_model_fit_tables.R")
+source("./R/04_evaluate_performance.R")
 
-# Create GOA layers - This takes ~10 hours
+
+# Create GOA layers - This takes ~12 hours
 survey_definition_id <- 47
-source("./R/04_prediction_best_models.R")
+source("./R/05_prediction_best_models.R")
 
 # Create AI layers - This takes ~6 hours
 survey_definition_id <- 52
-source("./R/04_prediction_best_models.R")
+source("./R/05_prediction_best_models.R")
 
 
 
@@ -44,7 +47,7 @@ source("./R/04_prediction_best_models.R")
 # Combined scripts
 #---------------------------------------------------------------------------------------------------
 
-source("./R/05_evaluate_performance.R")
+
 source("./R/06_temperature_maps.R")
 source("./R/07_temperature_trends.R")
 source("./R/08_temperature_correlation.R")

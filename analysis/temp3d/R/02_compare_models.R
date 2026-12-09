@@ -1,6 +1,7 @@
-min_temp <- -1.9
-
 # Setup
+
+source(here::here("R", "00_functions.R"))
+
 if(all(survey_definition_id == 47)) {
   utmcrs <- "EPSG:32605"
   region <- "GOA"
@@ -15,6 +16,9 @@ if(all(survey_definition_id == 52)) {
   subarea_levels <- c("Western Aleutians", "Central Aleutians", "Eastern Aleutians") # Panel/timeseries order
   min_temp <- 0 # Work around erroneous AI data
 }
+
+# Filter out erroneous temperatures; all of these should now be corrected, but retaining anyway
+min_temp <- -1.8
 
 haul_data <- readRDS(here::here("data", region, paste0(region, "_akfin_haul.rds"))) |>
   dplyr::filter(GEAR_TEMPERATURE_C > min_temp)

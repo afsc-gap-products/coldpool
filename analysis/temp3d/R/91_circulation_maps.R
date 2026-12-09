@@ -336,11 +336,11 @@ goa_currents <- rbind(
 
 goa_locations <- data.frame(
   lon = c(
-    -134.6, -136.5, -137.0, -146.3, -149.1, -153.3, -154.6, -156.4, -164.9, -169.4,
+    -134.6, -136.5, -137.0, -146.3, -149.1, -150.8, -153.3, -154.6, -156.4, -164.9, -169.4,
     -166.5, -147.8
   ),
   lat = c(
-    56.7, 58.1, 57.85, 60.4, 59.0, 57.4, 58.0, 55.7, 54.45, 52.8,
+    56.7, 58.1, 57.85, 60.4, 59.0, 58.2, 57.4, 58.0, 55.7, 54.45, 52.8,
     58.3, 55.5
   ),
   label = c(
@@ -349,16 +349,17 @@ goa_locations <- data.frame(
     "Yakobi\nSea Valley",
     "Hinchinbrook\nIsland",
     "Amatuli\nTrough",
+    "Stevenson\nTrough",
     "Kodiak Island",
     "Shelikof Strait",
-    "Shelikof\nSea Valley",
+    "Shelikof\nTrough",
     "Unimak Pass\n(73 m)",
     "Samalga Pass",
     "Eastern\nBering Sea",
     "Gulf of Alaska"
   ),
-  type = c(rep("feature", 10), "basin", "basin"),
-  fontface = c(rep("bold", 10), "bold.italic", "bold.italic")
+  type = c(rep("feature", 11), "basin", "basin"),
+  fontface = c(rep("bold", 11), "bold.italic", "bold.italic")
 )
 
 p_goa <- build_circulation_map(

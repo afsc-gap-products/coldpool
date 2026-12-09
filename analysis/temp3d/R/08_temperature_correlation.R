@@ -134,7 +134,7 @@ p_corr_ai <-
     mapping = aes(color = "True"), 
     linewidth = 0.4
   ) +
-  scale_color_manual(values = "red", name = "p<0.05") +
+  scale_color_manual(values = "red", name = "p<0.05", guide = "none") +
   scale_fill_distiller(name = "r", palette = "BrBG", na.value = NA, limits = c(-1,1)) +
   scale_x_continuous(limits = ai_layers$plot.boundary$x, breaks = ai_layers$lon.breaks) +
   scale_y_continuous(limits = ai_layers$plot.boundary$y, breaks = ai_layers$lat.breaks) +

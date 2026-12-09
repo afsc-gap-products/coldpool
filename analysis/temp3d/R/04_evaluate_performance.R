@@ -7,19 +7,18 @@ best_models <-
   data.frame(
     region = c("GOA", "GOA", "AI", "AI"),
     layer = c("BT", "SST", "BT", "SST"),
-    spcov_type  = c("circular", "circular", "exponential", "matern"),
-    anisotropy = c(TRUE, TRUE, TRUE, TRUE),
+    spcov_type  = c("circular", "matern", "circular", "matern"),
+    anisotropy = c(TRUE, TRUE, FALSE, TRUE),
     formula = 
       c(
+        "GEAR_TEMPERATURE_C ~ I(log(DEPTH_M)) + I(log(DEPTH_M)^2)",
+        "SURFACE_TEMPERATURE_C ~ DEPTH_M + I(DEPTH_M^2)",
         "GEAR_TEMPERATURE_C ~ I(log(DEPTH_M))",
-        "SURFACE_TEMPERATURE_C ~ DEPTH_M",
-        "GEAR_TEMPERATURE_C ~ I(log(DEPTH_M)) + I(log(DEPTH_M))^2",
         "SURFACE_TEMPERATURE_C ~ I(log(DEPTH_M))"
       )
   )
 
 for(ii in 1:nrow(best_models)) {
-  # for(ii in 1:2) {
 
   sel_region <- best_models$region[ii]
   sel_layer <- best_models$layer[ii]

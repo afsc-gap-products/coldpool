@@ -9,22 +9,22 @@ library(patchwork)
 
 # Set best model
 if(all(survey_definition_id == 47)) {
-  bt_formula <- formula("GEAR_TEMPERATURE_C ~ I(log(DEPTH_M))")
+  bt_formula <- formula("GEAR_TEMPERATURE_C ~ I(log(DEPTH_M)) + I(log(DEPTH_M)^2)")
   bt_spcov_type <- "circular"
   bt_anisotropy <- TRUE
   
-  sst_formula <- formula("SURFACE_TEMPERATURE_C ~ DEPTH_M")
-  sst_spcov_type <- "circular"
+  sst_formula <- formula("SURFACE_TEMPERATURE_C ~ DEPTH_M + I(DEPTH_M^2)")
+  sst_spcov_type <- "matern"
   sst_anisotropy <- TRUE
 }
 
 if(all(survey_definition_id == 52)) {
   bt_formula <- formula("GEAR_TEMPERATURE_C ~ I(log(DEPTH_M))")
-  bt_spcov_type <- "matern"
-  bt_anisotropy <- TRUE
+  bt_spcov_type <- "circular"
+  bt_anisotropy <- FALSE
   
-  sst_formula <- formula("SURFACE_TEMPERATURE_C ~ DEPTH_M + I(DEPTH_M^2)")
-  sst_spcov_type <- "circular"
+  sst_formula <- formula("SURFACE_TEMPERATURE_C ~ I(log(DEPTH_M))")
+  sst_spcov_type <- "matern"
   sst_anisotropy <- TRUE
 }
 
@@ -52,6 +52,12 @@ bathy_utm <- bathy |>
   sf::st_as_sf() |>
   dplyr::rename(DEPTH_M = Height) |>
   sf::st_transform(crs = utmcrs)
+
+# Load performance table (only relevant if different models are used for each year)
+model_performance_table <- 
+  readRDS(
+    here::here("output", region, paste0(region, "_splm_interp_performance.rds"))
+  )
 
 # Predict temperatures in UTM CRS, convert back to AEA CRS -----------------------------------------
 haul_data <- readRDS(here::here("data", region, paste0(region, "_akfin_haul.rds"))) |>
@@ -89,15 +95,44 @@ unique_years <- sort(unique(haul_data$YEAR))
 
 for(jj in 1:length(unique_years)) {
   
+  message(Sys.time(), " Starting ", unique_years[jj])
+  
   sel_dat <- dplyr::filter(haul_data, YEAR == unique_years[jj])
   
-  best_bt_model <- 
-    dplyr::filter(
-      model_performance_table, 
-      YEAR == unique_years[jj],
-      layer == "bottom",
-      best == TRUE
-    )
+  # best_bt_model <-
+  #   dplyr::filter(
+  #     model_performance_table,
+  #     YEAR == unique_years[jj],
+  #     layer == "bottom",
+  #     best == TRUE
+  #   )
+  # 
+  # best_sst_model <-
+  #   dplyr::filter(
+  #     model_performance_table,
+  #     YEAR == unique_years[jj],
+  #     layer == "surface",
+  #     best == TRUE
+  #   )
+  # 
+  # bt_mod <- 
+  #   spmodel::splm(
+  #     formula = best_bt_model$formula, 
+  #     data = sel_dat, 
+  #     spcov_type = best_bt_model$spcov_type,
+  #     anisotropy = best_bt_model$anisotropy,
+  #     estmethod = "reml"
+  #   )
+  # 
+  # sst_mod <- 
+  #   spmodel::splm(
+  #     formula = best_sst_model$formula, 
+  #     data = sel_dat, 
+  #     spcov_type = best_sst_model$spcov_type,
+  #     anisotropy = best_sst_model$anisotropy,
+  #     estmethod = "reml"
+  #   )
+  
   
   bt_mod <- 
     spmodel::splm(
@@ -106,14 +141,6 @@ for(jj in 1:length(unique_years)) {
       spcov_type = bt_spcov_type,
       anisotropy = bt_anisotropy,
       estmethod = "reml"
-    )
-  
-  best_sst_model <- 
-    dplyr::filter(
-      model_performance_table, 
-      YEAR == unique_years[jj],
-      layer == "surface",
-      best == TRUE
     )
   
   sst_mod <- 
@@ -129,7 +156,7 @@ for(jj in 1:length(unique_years)) {
   bathy_utm[["SST"]] <- predict(sst_mod, newdata = bathy_utm)
   
   end_time <- Sys.time()
-  print(difftime(end_time, start_time))
+  message(difftime(end_time, start_time))
   
   bt_rast <- 
     dplyr::select(bathy_utm, BT) |>
@@ -163,7 +190,7 @@ for(jj in 1:length(unique_years)) {
 
 if(region == "GOA") {
   
-  # Eastern GOA wasn't sampled in 2001
+  # Eastern GOA wasn't sampled in 2001; mask to ESR subarea
   bt_layers[["2001"]] <- 
     terra::mask(
       bt_layers["2001"],
