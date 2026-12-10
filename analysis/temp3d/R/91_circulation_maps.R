@@ -10,7 +10,8 @@ target_crs <- 3338
 # Functions ----------------------------------------------------------------------------------------
 
 # Splines for currents
-make_path <- function(lon, lat, id, current_type, n = 90) {
+make_path <- function(lon, lat, id, current_type, linetype = "solid",
+                      linewidth = NA_real_, has_arrow = TRUE, n = 90) {
   lon_360 <- ifelse(lon < 0, lon + 360, lon)
   if (length(lon_360) > 2) {
     t_in <- seq_along(lon_360)
@@ -29,6 +30,9 @@ make_path <- function(lon, lat, id, current_type, n = 90) {
     Y = xy[, 2],
     id = id,
     current_type = current_type,
+    linetype = linetype,
+    linewidth = linewidth,
+    has_arrow = has_arrow,
     stringsAsFactors = FALSE
   )
 }
@@ -111,8 +115,8 @@ bathy_colors <- c(
 
 # Set colors (BSC restored; NPC and Canyon/Strait Shelf Exchange removed)
 current_colors <- c(
-  "Alaska Coastal Current (ACC)"         = "#F97316",
-  "Alaska Current"                       = "#86EFAC",
+  "Alaska Coastal Current (ACC)"         = "#86EFAC",
+  "Alaska Current"                       = "#F97316",
   "Alaskan Stream"                       = "#F472B6",
   "Aleutian North Slope Current (ANSC)"  = "#FACC15",
   "Bering Slope Current (BSC)"           = "#C084FC",
@@ -124,15 +128,15 @@ current_colors <- c(
 
 # Set widths
 current_widths <- c(
-  "Alaska Coastal Current (ACC)"         = 0.85,
-  "Alaska Current"                       = 0.95,
-  "Alaskan Stream"                       = 0.90,
-  "Aleutian North Slope Current (ANSC)"  = 0.90,
-  "Bering Slope Current (BSC)"           = 0.85,
-  "Alaska Gyre"                          = 0.65,
-  "Northward Pass Inflow"                = 0.70,
-  "Eastward Flow (Near Strait / Buldir)" = 0.75,
-  "Bowers Ridge Eastern-Flank Flow"      = 0.65
+  "Alaska Coastal Current (ACC)"         = 0.55,
+  "Alaska Current"                       = 0.65,
+  "Alaskan Stream"                       = 0.60,
+  "Aleutian North Slope Current (ANSC)"  = 0.60,
+  "Bering Slope Current (BSC)"           = 0.55,
+  "Alaska Gyre"                          = 0.40,
+  "Northward Pass Inflow"                = 0.45,
+  "Eastward Flow (Near Strait / Buldir)" = 0.50,
+  "Bowers Ridge Eastern-Flank Flow"      = 0.40
 )
 
 # Map builder function
@@ -156,6 +160,13 @@ build_circulation_map <- function(
   
   plot_currents <- currents_df
   plot_currents$current_type <- factor(plot_currents$current_type, levels = current_levels)
+  if (!"linetype" %in% names(plot_currents)) plot_currents$linetype <- "solid"
+  if (!"linewidth" %in% names(plot_currents)) plot_currents$linewidth <- NA_real_
+  if (!"has_arrow" %in% names(plot_currents)) plot_currents$has_arrow <- TRUE
+  
+  # Fill default linewidths from current_widths where not explicitly overridden
+  na_lw <- is.na(plot_currents$linewidth)
+  plot_currents$linewidth[na_lw] <- unname(current_widths[as.character(plot_currents$current_type[na_lw])])
   
   ggplot() +
     {if (!is.null(bathy_crop)) {
@@ -178,17 +189,25 @@ build_circulation_map <- function(
     geom_sf(data = map_layers$graticule, alpha = 0.2, linewidth = 0.2, color = "black") +
     geom_sf(data = survey_area, fill = NA, color = "red", linewidth = 0.1, linetype = 1) +
     geom_path(
-      data = plot_currents,
-      aes(x = X, y = Y, group = id, color = current_type, linewidth = current_type),
+      data = subset(plot_currents, !has_arrow),
+      aes(x = X, y = Y, group = id, color = current_type, linewidth = I(linewidth), linetype = I(linetype)),
+      lineend = "round",
+      show.legend = FALSE
+    ) +
+    geom_path(
+      data = subset(plot_currents, has_arrow),
+      aes(x = X, y = Y, group = id, color = current_type, linewidth = I(linewidth), linetype = I(linetype)),
       arrow = arrow(length = unit(0.12, "cm"), type = "closed", angle = 22),
       lineend = "round",
-      show.legend = c(colour = TRUE, fill = FALSE, linewidth = FALSE)
+      show.legend = c(colour = TRUE, fill = FALSE)
     ) +
     geom_point(
       data = feature_locs,
       aes(x = X, y = Y),
-      color = "white",
-      size = 1.2
+      fill = "white",
+      color = "black",
+      size = 0.9,
+      shape = 21
     ) +
     geom_text_repel(
       data = feature_locs,
@@ -223,14 +242,7 @@ build_circulation_map <- function(
       breaks = current_levels,
       limits = current_levels,
       drop = FALSE,
-      guide = guide_legend(override.aes = list(linewidth = unname(current_widths)))
-    ) +
-    scale_linewidth_manual(
-      values = current_widths,
-      breaks = current_levels,
-      limits = current_levels,
-      drop = FALSE,
-      guide = "none"
+      guide = guide_legend(override.aes = list(linewidth = unname(current_widths), linetype = "solid"))
     ) +
     scale_fill_manual(
       name = "Depth (m)",
@@ -326,7 +338,8 @@ goa_currents <- rbind(
   make_path(
     c(-151.60, -151.30, -151.65, -153.00, -154.60, -156.40),
     c(58.65, 58.10, 57.45, 56.55, 56.15, 56.05),
-    id = "acc_south_kodiak", current_type = "Alaska Coastal Current (ACC)"
+    id = "acc_south_kodiak", current_type = "Alaska Coastal Current (ACC)",
+    linetype = "dashed"
   ),
   
   # Alaska Gyre
@@ -336,14 +349,15 @@ goa_currents <- rbind(
 
 goa_locations <- data.frame(
   lon = c(
-    -134.6, -136.5, -137.0, -146.3, -149.1, -150.8, -153.3, -154.6, -156.4, -164.9, -169.4,
+    -134.9, -134.6, -136.5, -137.0, -146.3, -149.1, -150.8, -153.3, -154.6, -156.4, -164.9, -169.4,
     -166.5, -147.8
   ),
   lat = c(
-    56.7, 58.1, 57.85, 60.4, 59.0, 58.2, 57.4, 58.0, 55.7, 54.45, 52.8,
+    55.9, 56.7, 58.1, 57.85, 60.4, 59.0, 58.2, 57.4, 58.0, 55.7, 54.45, 52.8,
     58.3, 55.5
   ),
   label = c(
+    "Chatham\nSea Valley",
     "Chatham Strait",
     "Cross Sound",
     "Yakobi\nSea Valley",
@@ -358,8 +372,8 @@ goa_locations <- data.frame(
     "Eastern\nBering Sea",
     "Gulf of Alaska"
   ),
-  type = c(rep("feature", 11), "basin", "basin"),
-  fontface = c(rep("bold", 11), "bold.italic", "bold.italic")
+  type = c(rep("feature", 12), "basin", "basin"),
+  fontface = c(rep("bold", 12), "bold.italic", "bold.italic")
 )
 
 p_goa <- build_circulation_map(
@@ -379,15 +393,49 @@ p_goa <- build_circulation_map(
 # -------------------------------------------------------------------------
 ai_survey <- dplyr::filter(map_layers$survey.area, SURVEY_DEFINITION_ID == 52)
 
+# Build full Alaskan Stream spline, then split at Amukta and Amchitka Pass bifurcations
+# so linewidth steps down after each bifurcation while keeping a single smooth curve
+as_full <- make_path(
+  c(-160.5, -164.5, -169.0, -173.5, -178.5, 176.5, 171.5, 168.0),
+  c(54.5, 53.6, 52.2, 51.5, 51.1, 51.4, 52.0, 52.4),
+  id = "alaskan_stream",
+  current_type = "Alaskan Stream",
+  n = 150
+)
+
+bifurc_pts <- project_points(data.frame(
+  lon = c(-170.8, -178.5),
+  lat = c(51.9, 51.1)
+))
+
+idx_amukta   <- which.min((as_full$X - bifurc_pts$X[1])^2 + (as_full$Y - bifurc_pts$Y[1])^2)
+idx_amchitka <- which.min((as_full$X - bifurc_pts$X[2])^2 + (as_full$Y - bifurc_pts$Y[2])^2)
+
+as_seg1 <- as_full[1:idx_amukta, ]
+as_seg1$id        <- "alaskan_stream_east"
+as_seg1$linewidth <- 0.60
+as_seg1$has_arrow <- FALSE
+
+as_seg2 <- as_full[idx_amukta:idx_amchitka, ]
+as_seg2$id        <- "alaskan_stream_mid"
+as_seg2$linewidth <- 0.45
+as_seg2$has_arrow <- FALSE
+
+as_seg3 <- as_full[idx_amchitka:nrow(as_full), ]
+as_seg3$id        <- "alaskan_stream_west"
+as_seg3$linewidth <- 0.30
+as_seg3$has_arrow <- TRUE
+
 ai_currents <- rbind(
-  make_path(c(-160.5, -164.5, -169.0, -173.5, -178.5, 176.5, 171.5, 168.0), c(54.5, 53.6, 52.2, 51.5, 51.1, 51.4, 52.0, 52.4),
-            id = "alaskan_stream", current_type = "Alaskan Stream"),
+  as_seg1,
+  as_seg2,
+  as_seg3,
   
-  # Branches of the Alaskan Stream flowing northward through Amchitka Pass & Amukta Pass
+  # Branches of the Alaskan Stream flowing northward through Amchitka Pass & Amukta Pass (dashed = intermittent)
   make_path(c(-178.5, -179.15, -179.35, -179.20), c(51.1, 51.45, 51.85, 52.15),
-            id = "alaskan_stream_amchitka", current_type = "Alaskan Stream"),
+            id = "alaskan_stream_amchitka", current_type = "Alaskan Stream", linetype = "dashed"),
   make_path(c(-170.8, -171.4, -171.55, -171.60), c(51.9, 52.15, 52.45, 52.75),
-            id = "alaskan_stream_amukta", current_type = "Alaskan Stream"),
+            id = "alaskan_stream_amukta", current_type = "Alaskan Stream", linetype = "dashed"),
   
   # Exact GOA ACC Unimak & Samalga streamlines for consistent pass geometry & arrowheads
   acc_unimak_ai,
