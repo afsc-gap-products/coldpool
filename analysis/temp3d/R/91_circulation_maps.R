@@ -115,9 +115,9 @@ bathy_colors <- c(
 
 # Set colors (BSC restored; NPC and Canyon/Strait Shelf Exchange removed)
 current_colors <- c(
-  "Alaska Coastal Current (ACC)"         = "#86EFAC",
+  "Alaska Coastal Current (ACC)"         = "#F472B6",
   "Alaska Current"                       = "#F97316",
-  "Alaskan Stream"                       = "#F472B6",
+  "Alaskan Stream"                       = "#86EFAC",
   "Aleutian North Slope Current (ANSC)"  = "#FACC15",
   "Bering Slope Current (BSC)"           = "#C084FC",
   "Alaska Gyre"                          = "#D90429",

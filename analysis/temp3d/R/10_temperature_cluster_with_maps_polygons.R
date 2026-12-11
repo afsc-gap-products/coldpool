@@ -13,7 +13,7 @@ library(viridis)
 library(ragg)
 
 # ==============================================================================
-# Add bin labels and colors
+# Helper functions: cluster ordering, palettes, labels, and raster -> sf polygons
 # ==============================================================================
 order_clusters_by_temp <- function(rast_stack, clust_groups) {
   yr_means <- terra::global(rast_stack, "mean", na.rm = TRUE)$mean
@@ -68,6 +68,42 @@ format_break_labels <- function(breaks) {
   }, lows, highs, USE.NAMES = FALSE)
 }
 
+rast_to_binned_sf <- function(rast_stack, breaks, labels, target_crs = 3338) {
+  rcl <- cbind(
+    from = breaks[-length(breaks)],
+    to = breaks[-1],
+    becomes = seq_along(labels)
+  )
+  
+  yr_names <- names(rast_stack)
+  
+  poly_list <- lapply(yr_names, function(nm) {
+    r_bin <- terra::classify(rast_stack[[nm]], rcl = rcl, right = TRUE)
+    p <- terra::as.polygons(r_bin, dissolve = TRUE, values = TRUE, na.rm = TRUE) |>
+      sf::st_as_sf()
+    
+    if (nrow(p) == 0) return(NULL)
+    
+    names(p)[1] <- "bin_id"
+    p$val_bin <- factor(labels[p$bin_id], levels = labels)
+    p$year <- nm
+    p <- p[, c("year", "val_bin")]
+    
+    if (is.na(sf::st_crs(p))) {
+      sf::st_crs(p) <- target_crs
+    } else if (sf::st_crs(p) != sf::st_crs(target_crs)) {
+      p <- sf::st_transform(p, target_crs)
+    }
+    
+    p
+  })
+  
+  poly_sf <- dplyr::bind_rows(poly_list)
+  poly_sf$year <- factor(poly_sf$year, levels = yr_names)
+  
+  return(poly_sf)
+}
+
 # ==============================================================================
 # Build scree plot from hierarchical clustering object
 # ==============================================================================
@@ -106,16 +142,11 @@ make_scree_plot <- function(clust_obj, n_clust) {
 }
 
 # ==============================================================================
-# Build thumbnail maps for dendrogram
-# ==============================================================================
-# ==============================================================================
-# Build thumbnail maps for dendrogram
+# Build polygon thumbnail maps for dendrogram
 # ==============================================================================
 make_branch_thumbnail <- function(
-    rast_layer,
+    poly_sf,
     map_layers,
-    is_anomaly = FALSE,
-    breaks,
     palette_colors,
     clust_label,
     clust_color,
@@ -124,12 +155,8 @@ make_branch_thumbnail <- function(
   badge_pos <- match.arg(badge_pos)
   is_left <- badge_pos == "topleft"
   
-  df <- terra::as.data.frame(rast_layer, xy = TRUE, na.rm = TRUE)
-  names(df)[3] <- "val"
-  df$val_bin <- cut(df$val, breaks = breaks)
-  
   ggplot() +
-    geom_raster(data = df, aes(x = x, y = y, fill = val_bin)) +
+    geom_sf(data = poly_sf, aes(fill = val_bin), color = NA) +
     geom_sf(data = map_layers$akland, color = NA, fill = "grey40") +
     scale_fill_manual(
       values = palette_colors,
@@ -165,7 +192,7 @@ make_branch_thumbnail <- function(
 }
 
 # ==============================================================================
-# Horizontal dendrogram
+# Horizontal dendrogram with polygon thumbnails
 # ==============================================================================
 make_dendro_with_maps <- function(
     x,
@@ -211,6 +238,16 @@ make_dendro_with_maps <- function(
     pal_colors <- viridis::viridis_pal(option = "H")(length(breaks) - 1)
     cbar_labels <- format_break_labels(breaks)
   }
+  
+  named_pal <- setNames(pal_colors, cbar_labels)
+  
+  # Convert entire raster stack to binned sf polygons once
+  poly_all_sf <- rast_to_binned_sf(
+    rast_stack = rast_plot,
+    breaks = breaks,
+    labels = cbar_labels,
+    target_crs = 3338
+  )
   
   # Cluster badge colors ranked by cluster mean temperature
   clust_pal <- get_cluster_temp_palette(x, clust_groups)
@@ -269,18 +306,16 @@ make_dendro_with_maps <- function(
       plot.margin = unit(c(5, 8, 5, 5), "pt")
     )
   
-  # Add map thumbnail to terminal node
+  # Add polygon map thumbnail to terminal node
   for (i in seq_len(nrow(ddata$labels))) {
     yr_name <- as.character(ddata$labels$label[i])
     grp_id <- as.character(ddata$labels$group[i])
     y_pos <- ddata$labels$x[i]
     
     thumb <- make_branch_thumbnail(
-      rast_layer = rast_plot[[yr_name]],
+      poly_sf = poly_all_sf[poly_all_sf$year == yr_name, ],
       map_layers = map_layers,
-      is_anomaly = is_anomaly,
-      breaks = breaks,
-      palette_colors = pal_colors,
+      palette_colors = named_pal,
       clust_label = grp_id,
       clust_color = clust_pal[grp_id],
       badge_pos = badge_pos
@@ -308,7 +343,7 @@ make_dendro_with_maps <- function(
       geom_tile() +
       scale_fill_manual(
         name = legend_title,
-        values = setNames(pal_colors, cbar_labels)
+        values = named_pal
       ) +
       guides(
         fill = guide_legend(
@@ -345,9 +380,6 @@ make_dendro_with_maps <- function(
 }
 
 # ==============================================================================
-# Faceted Annual Maps with Top-Right Cluster Labels
-# ==============================================================================
-# ==============================================================================
 # Faceted Annual Maps with Top-Left Year Labels & Top-Right Cluster Labels
 # ==============================================================================
 make_faceted_cluster_maps <- function(
@@ -359,7 +391,10 @@ make_faceted_cluster_maps <- function(
     legend_title,
     dist_method = "euclidean",
     hclust_method = "ward.D2",
-    ncol_facets = 3
+    ncol_facets = 3,
+    anom_outline_color = "grey10",
+    anom_outline_lwd = 0.05, # ~0.11 pt (~0.038 mm); narrowest reliable hairline on PDF
+    buffer_top_left_m = 0
 ) {
   # Cluster assignments
   clust_obj <- coldpool::cluster_spatraster(x, hclust = hclust_method, dist_method = dist_method)
@@ -391,32 +426,30 @@ make_faceted_cluster_maps <- function(
     cbar_labels <- format_break_labels(breaks)
   }
   
-  # Convert raster stack to polygon sf
-  poly_sf <- rast_plot |>
-    as.data.frame(na.rm = FALSE, xy = TRUE) |>
-    sf::st_as_sf(coords = c("x", "y"), crs = coldpool::ebs_proj_crs) |>
-    stars::st_rasterize() |>
-    sf::st_as_sf() |>
-    tidyr::pivot_longer(
-      cols = 1:terra::nlyr(rast_plot),
-      names_to = "year",
-      values_to = "val"
-    ) |>
-    dplyr::mutate(
-      val_bin = cut(val, breaks = breaks, labels = cbar_labels),
-      year = factor(year, levels = names(rast_plot))
-    ) |>
-    dplyr::filter(!is.na(val_bin)) |>
-    dplyr::group_by(year, val_bin) |>
-    dplyr::summarise(do_union = TRUE, .groups = "drop")
+  # Convert raster stack to binned polygon sf
+  poly_sf <- rast_to_binned_sf(
+    rast_stack = rast_plot,
+    breaks = breaks,
+    labels = cbar_labels,
+    target_crs = 3338
+  )
   
   label_df$year <- factor(label_df$year, levels = names(rast_plot))
   
+  # Apply hairline outline only to non-dendrogram anomaly maps
+  poly_outline_color <- if (is_anomaly) anom_outline_color else NA
+  poly_outline_lwd <- if (is_anomaly) anom_outline_lwd else 0
+  
   # Build faceted map
   p_map <- ggplot() +
-    geom_sf(data = poly_sf, aes(fill = val_bin), color = NA) +
+    geom_sf(
+      data = poly_sf,
+      aes(fill = val_bin),
+      color = poly_outline_color,
+      linewidth = poly_outline_lwd
+    ) +
     geom_sf(data = map_layers$akland, color = NA, fill = "grey40", linewidth = rel(0.2)) +
-    geom_sf(data = map_layers$graticule, alpha = 0.3, linewidth = rel(0.2)) +
+    geom_sf(data = map_layers$graticule, alpha = 0.3, linewidth = rel(0.1)) +
     # Inside top-left year label
     geom_label(
       data = label_df,
@@ -463,20 +496,22 @@ make_faceted_cluster_maps <- function(
       guide = guide_axis(check.overlap = TRUE)
     ) +
     scale_y_continuous(
-      limits = map_layers$plot.boundary$y,
+      limits = map_layers$plot.boundary$y + c(0, buffer_top_left_m),
       breaks = map_layers$lat.breaks
     ) +
     facet_wrap(~year, ncol = ncol_facets) +
-    coldpool::theme_multi_map_blue_strip() +
     theme(
       strip.background = element_blank(),
       strip.text = element_blank(),
+      panel.grid = element_blank(),
+      panel.background = element_rect(color = "black", fill = NA, linewidth = 0.3),
       legend.position = "bottom",
       legend.title = element_text(size = 9, face = "bold"),
       legend.text = element_text(size = 7.5),
       legend.key.width = unit(0.75, "cm"),
       legend.key.height = unit(0.32, "cm"),
       axis.text = element_text(size = 6.5),
+      axis.ticks = element_line(color = "black", linewidth = 0.3),
       axis.title = element_blank()
     )
   
@@ -489,6 +524,8 @@ make_faceted_cluster_maps <- function(
 # ==============================================================================
 # Configurations for each region
 # ==============================================================================
+
+
 region_configs <- list(
   GOA = list(
     region = "GOA",
@@ -502,9 +539,10 @@ region_configs <- list(
     dendro_w = 110,
     dendro_h = 169,
     map_w = 150,
-    map_h = 169,
+    map_h = 112, # Reduced from 169 to remove top/bottom whitespace
     scree_w = 160,
-    scree_h = 80
+    scree_h = 80,
+    buffer_top_left_m = 0
   ),
   AI = list(
     region = "AI",
@@ -520,7 +558,8 @@ region_configs <- list(
     map_w = 169,
     map_h = 140,
     scree_w = 160,
-    scree_h = 80
+    scree_h = 80,
+    buffer_top_left_m = 75000
   )
 )
 
@@ -531,7 +570,7 @@ for (cfg in region_configs) {
   
   map_layers <- akgfmaps::get_base_layers(
     select.region = reg,
-    set.crs = coldpool::ebs_proj_crs
+    set.crs = 3338
   )
   
   # Load & filter rasters
@@ -618,7 +657,8 @@ for (cfg in region_configs) {
       raw_breaks = lyr$raw_breaks,
       legend_title = lyr$raw_title,
       hclust_method = "ward.D2",
-      dist_method = "euclidean"
+      dist_method = "euclidean",
+      buffer_top_left_m = cfg$buffer_top_left_m
     )
     
     ragg::agg_png(
@@ -637,7 +677,8 @@ for (cfg in region_configs) {
       raw_breaks = lyr$raw_breaks,
       legend_title = lyr$anom_title,
       hclust_method = "ward.D2",
-      dist_method = "euclidean"
+      dist_method = "euclidean",
+      buffer_top_left_m = cfg$buffer_top_left_m
     )
     
     ragg::agg_png(

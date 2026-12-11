@@ -1,22 +1,3 @@
-
-model_performance_table <- 
-  readRDS(
-    here::here("output", region, paste0(region, "_splm_interp_performance.rds"))
-  )
-
-# Model selection ----
-# Compare models based on RMSPE
-model_performance_table |>
-  dplyr::group_by(region, layer, spcov_type, anisotropy, formula) |>
-  dplyr::summarise(mean_bias = mean(bias),
-                   mean_mspe = mean(mspe),
-                   mean_rmspe = mean(rmspe),
-                   mean_cor2 = mean(cor2),
-                   n_best = sum(best)) |>
-  dplyr::mutate(form_char = as.character(formula)) |>
-  dplyr::filter(n_best > 0) |>
-  dplyr::arrange(layer, mean_rmspe)
-
 # Make model performance table ---------------------------------------------------------------------
 
 model_summary <- 
@@ -65,7 +46,7 @@ best_model_tally |>
                 mean_rmspe = format(round(mean_rmspe, 3), nsmall = 3)) |>
   dplyr::ungroup() |>
   dplyr::select(Layer = layer, `Spatial covariance` = spcov_type, anisotropy, Years = n_best, `Depth effect` = form_lab, RMSPE = mean_rmspe, bias = mean_bias, cor2 = mean_cor2) |>
-  write.csv(file = here::here("plots", "best_model_table.csv"), row.names = FALSE)
+  write.csv(file = here::here("plots", "init_model_table.csv"), row.names = FALSE)
 
 ggplot() +
   geom_boxplot(data = 

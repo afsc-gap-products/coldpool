@@ -9,7 +9,7 @@ library(patchwork)
 
 # Set best model
 if(all(survey_definition_id == 47)) {
-  bt_formula <- formula("GEAR_TEMPERATURE_C ~ I(log(DEPTH_M)) + I(log(DEPTH_M)^2)")
+  bt_formula <- formula("GEAR_TEMPERATURE_C ~ I(log(DEPTH_M))")
   bt_spcov_type <- "circular"
   bt_anisotropy <- TRUE
   
@@ -20,7 +20,7 @@ if(all(survey_definition_id == 47)) {
 
 if(all(survey_definition_id == 52)) {
   bt_formula <- formula("GEAR_TEMPERATURE_C ~ I(log(DEPTH_M))")
-  bt_spcov_type <- "circular"
+  bt_spcov_type <- "exponential"
   bt_anisotropy <- FALSE
   
   sst_formula <- formula("SURFACE_TEMPERATURE_C ~ I(log(DEPTH_M))")
