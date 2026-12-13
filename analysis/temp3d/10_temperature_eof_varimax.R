@@ -1,71 +1,144 @@
-# Empirical orthogonal functions on temperature grids
-
-# Temperature EOF
-library(coldpool)
-library(cowplot)
-library(akgfmaps)
-library(ggplot2)
-library(dplyr)
-library(tidyr)
-
-run_eof_cellwise <- function(x, selected_eof = NULL, n_eff = NULL, method = c("zscore", "mean_detrend")) {
+#' Run Varimax-rotated EOF (REOF) using metR::EOF ---------------------------------------------
+run_reof_cellwise <- function(
+    x,
+    n_rotate = 4,
+    selected_eof = NULL,
+    n_eff = NULL,
+    method = c("zscore", "mean_detrend")
+) {
   
   method <- match.arg(method)
   n_years <- dim(x)[3]
   
-  dat_wide <- t(as.matrix(x))
-  
-  eof_coords <- terra::crds(x, na.rm = FALSE)
-  
-  # Remove NA
-  dat_cols <- which(!is.na(dat_wide[1, ]))
-  dat_wide <- dat_wide[, dat_cols]
-  eof_coords <- eof_coords[dat_cols, 1:2]
-  
-  # Spatial cell-wise anomalies
-  spat_mean <- apply(dat_wide, 2, mean, na.rm = TRUE) # mean for each pixel
-  Zspat_detrend <- sweep(dat_wide, 2, spat_mean, "-") # subtract mean from observed
-  
-  if (method == "zscore") {
-    spat_sd   <- apply(dat_wide, 2, sd, na.rm = TRUE) # sd for each pixel
-    Zspat_std <- sweep(Zspat_detrend, 2, spat_sd, "/") # divide by SD to obtain Z-score
-    # Z-score anomalies
-    Zt <- Zspat_std * (1 / sqrt(n_years - 1)) # scale by degrees of freedom
-  } else if (method == "mean_detrend") {
-    # Raw anomalies
-    Zt <- Zspat_detrend * (1 / sqrt(n_years - 1)) # scale by degrees of freedom
+  if (n_rotate < 2) {
+    stop("Varimax rotation requires `n_rotate >= 2`.")
+  }
+  if (n_rotate > n_years) {
+    stop("`n_rotate` cannot exceed the number of time steps (`dim(x)[3]`).")
   }
   
-  # Singular value decomposition
-  E <- svd(Zt)
+  dat_wide <- t(as.matrix(x))
+  eof_coords <- terra::crds(x, na.rm = FALSE)
   
-  # V matrix: EOFs in space-wide format
-  colnames(E$v) <- paste0("EOF", 1:nrow(dat_wide))
+  # Remove NA pixels
+  dat_cols <- which(!is.na(dat_wide[1, ]))
+  dat_wide <- dat_wide[, dat_cols, drop = FALSE]
+  eof_coords <- eof_coords[dat_cols, 1:2, drop = FALSE]
   
-  # Normalized EOFs over space
-  EOFs <- cbind(eof_coords, E$v) 
+  # Spatial cell-wise anomalies
+  spat_mean <- apply(dat_wide, 2, mean, na.rm = TRUE)
+  Zspat_detrend <- sweep(dat_wide, 2, spat_mean, "-")
   
-  # U matrix: Principal components time series
-  TS <- data.frame(E$u) |>
-    dplyr::mutate(t = 1:nrow(E$u)) |>
-    tidyr::gather(EOF, PC, -t)
+  if (method == "zscore") {
+    spat_sd   <- apply(dat_wide, 2, sd, na.rm = TRUE)
+    Zspat_std <- sweep(Zspat_detrend, 2, spat_sd, "/")
+    Zt <- Zspat_std * (1 / sqrt(n_years - 1))
+    Z_for_proj <- Zspat_std
+  } else if (method == "mean_detrend") {
+    Zt <- Zspat_detrend * (1 / sqrt(n_years - 1))
+    Z_for_proj <- Zspat_detrend
+  }
   
-  # Normalized time series
-  TS$nPC <- TS$PC * sqrt(n_years - 1)
+  # Build tidy table for metR::EOF: value ~ t | cell
+  n_cells <- ncol(Zt)
+  df_long <- data.frame(
+    t    = rep(seq_len(n_years), times = n_cells),
+    cell = rep(seq_len(n_cells), each = n_years),
+    val  = as.vector(Zt)
+  )
   
-  # Eigenvalues and variance explained by EOF
-  # Note: Zt is already scaled by 1 / sqrt(n_years - 1), so eigenvalues = d^2
-  eigenvalues <- E$d^2
-  var_expl <- eigenvalues / sum(eigenvalues)
+  # 1. Full unrotated spectrum for total variance & North et al. (1982) scree test
+  unrot_fit <- metR::EOF(
+    val ~ t | cell,
+    data = df_long,
+    n = seq_len(n_years),
+    rotate = FALSE
+  )
   
-  # North et al. (1982) rule of thumb: sampling error and adjacent-mode overlap
+  # metR::EOF stores a data.table in $sdev with columns: PC, sd, r2
+  sdev_dt <- as.data.frame(unrot_fit$sdev)
+  sdev_dt <- sdev_dt[order(as.integer(gsub("^PC", "", as.character(sdev_dt$PC)))), , drop = FALSE]
+  
+  eigenvalues    <- as.numeric(sdev_dt$sd)^2
+  total_var      <- sum(eigenvalues)
+  var_expl_unrot <- as.numeric(sdev_dt$r2)
+  
+  # 2. Varimax-rotated EOF on the leading `n_rotate` modes
+  reof_fit <- metR::EOF(
+    val ~ t | cell,
+    data = df_long,
+    n = seq_len(n_rotate),
+    rotate = stats::varimax
+  )
+  
+  # Extract rotated spatial patterns (cells x n_rotate)
+  right_wide <- tidyr::pivot_wider(
+    as.data.frame(reof_fit$right),
+    id_cols = "cell",
+    names_from = "PC",
+    values_from = "val"
+  )
+  right_wide <- right_wide[order(right_wide$cell), , drop = FALSE]
+  pc_cols <- paste0("PC", seq_len(n_rotate))
+  V_rot <- as.matrix(right_wide[, pc_cols, drop = FALSE])
+  colnames(V_rot) <- paste0("REOF", seq_len(n_rotate))
+  
+  REOFs <- cbind(eof_coords, V_rot)
+  
+  # Extract rotated temporal expansion series (time x n_rotate)
+  left_wide <- tidyr::pivot_wider(
+    as.data.frame(reof_fit$left),
+    id_cols = "t",
+    names_from = "PC",
+    values_from = "val"
+  )
+  left_wide <- left_wide[order(left_wide$t), , drop = FALSE]
+  U_rot <- as.matrix(left_wide[, pc_cols, drop = FALSE])
+  colnames(U_rot) <- paste0("X", seq_len(n_rotate))
+  
+  TS <- data.frame(U_rot) |>
+    dplyr::mutate(t = seq_len(n_years)) |>
+    tidyr::pivot_longer(
+      cols = dplyr::starts_with("X"),
+      names_to = "EOF",
+      values_to = "PC"
+    ) |>
+    dplyr::mutate(
+      # Standardize each rotated PC to unit variance (mean 0, SD 1) for anomaly projection
+      nPC = as.numeric(scale(PC))
+    )
+  
+  # Variance explained by each rotated mode (as fraction of total unrotated variance)
+  # Compute via regression/projection of Zt onto the unit-variance rotated PCs
+  U_unit <- scale(U_rot)
+  # Orthogonal/oblique-safe variance accounted for by each rotated mode:
+  ss_total <- sum(Zt^2)
+  rot_ss <- numeric(n_rotate)
+  for (k in seq_len(n_rotate)) {
+    # Fitted values from mode k: u_k * (u_k^T Zt / (u_k^T u_k))
+    uk <- U_unit[, k]
+    beta_k <- as.numeric(crossprod(uk, Zt)) / as.numeric(crossprod(uk))
+    rot_ss[k] <- sum((uk %o% beta_k)^2)
+  }
+  reof_var_expl <- rot_ss / ss_total
+  
+  # Precompute +1 SD anomaly maps (cells x n_rotate) for raw/zscore anomaly plotting
+  # Regression slope of each pixel's time series on the standardized rotated PC (nPC)
+  anom_patterns <- matrix(NA_real_, nrow = n_cells, ncol = n_rotate)
+  colnames(anom_patterns) <- paste0("REOF", seq_len(n_rotate))
+  for (k in seq_len(n_rotate)) {
+    uk <- U_unit[, k]
+    anom_patterns[, k] <- as.numeric(crossprod(uk, Z_for_proj)) / as.numeric(crossprod(uk))
+  }
+  
+  # North et al. (1982) rule of thumb on the unrotated eigenvalue spectrum
+  # (used to justify the truncation threshold `n_rotate`)
   n_dof <- if (is.null(n_eff)) n_years else n_eff
   n_modes <- length(eigenvalues)
   sampling_error <- eigenvalues * sqrt(2 / n_dof)
   ci_lower <- eigenvalues - sampling_error
   ci_upper <- eigenvalues + sampling_error
   
-  # Adjacent modes k and k+1 overlap when (lambda_k - d_lambda_k) <= (lambda_{k+1} + d_lambda_{k+1})
   pair_overlap <- if (n_modes > 1) {
     ci_lower[-n_modes] <= ci_upper[-1]
   } else {
@@ -81,15 +154,15 @@ run_eof_cellwise <- function(x, selected_eof = NULL, n_eff = NULL, method = c("z
     sampling_error = sampling_error,
     ci_lower = ci_lower,
     ci_upper = ci_upper,
-    var_expl_pct = var_expl * 100,
-    var_expl_err_pct = var_expl * 100 * sqrt(2 / n_dof),
+    var_expl_pct = var_expl_unrot * 100,
+    var_expl_err_pct = var_expl_unrot * 100 * sqrt(2 / n_dof),
     overlap_prev = overlap_prev,
     overlap_next = overlap_next,
     distinct_from_next = !overlap_next,
     is_distinct = !(dplyr::coalesce(overlap_prev, FALSE) | dplyr::coalesce(overlap_next, FALSE))
   )
   
-  # Build scree plot with North et al. (1982) error bars
+  # Scree plot showing unrotated spectrum + vertical cutoff at n_rotate
   scree_df <- north_test |>
     dplyr::filter(EOF <= 15) |>
     dplyr::mutate(
@@ -98,6 +171,12 @@ run_eof_cellwise <- function(x, selected_eof = NULL, n_eff = NULL, method = c("z
     )
   
   scree_plot <- ggplot(scree_df, aes(x = EOF, y = var_expl_pct)) +
+    geom_vline(
+      xintercept = n_rotate + 0.5,
+      linetype = "dotted",
+      color = "steelblue4",
+      linewidth = 0.6
+    ) +
     {
       if (!is.null(selected_eof)) {
         geom_vline(
@@ -125,7 +204,7 @@ run_eof_cellwise <- function(x, selected_eof = NULL, n_eff = NULL, method = c("z
         )
       }
     } +
-    scale_x_continuous(name = "EOF", breaks = seq(1, max(scree_df$EOF), by = 1)) +
+    scale_x_continuous(name = "Unrotated Mode (cutoff shown)", breaks = seq(1, max(scree_df$EOF), by = 1)) +
     scale_y_continuous(name = "Variance explained (%)") +
     theme(
       panel.border = element_rect(color = "black", fill = NA),
@@ -138,16 +217,20 @@ run_eof_cellwise <- function(x, selected_eof = NULL, n_eff = NULL, method = c("z
   
   return(list(
     method = method,
-    time_series = TS, 
-    EOFs = EOFs, 
-    EOF_var_expl = var_expl,
+    n_rotate = n_rotate,
+    time_series = TS,
+    EOFs = REOFs,
+    anom_patterns = anom_patterns,
+    EOF_var_expl = reof_var_expl,
+    unrot_var_expl = var_expl_unrot,
     eigenvalues = eigenvalues,
     north_test = north_test,
-    svd = E, 
+    metR_reof = reof_fit,
     dat = dat_wide,
     scree_plot = scree_plot
   ))
 }
+
 
 # Version-safe legend extractor (works with ggplot2 < 3.5 and >= 3.5)
 extract_legend <- function(p, position = c("bottom", "right")) {
@@ -162,9 +245,9 @@ extract_legend <- function(p, position = c("bottom", "right")) {
 }
 
 
-#' Function to plot empirical orthogonal function maps and time series -----------------------------
-plot_eof <- function(
-    eof_obj,
+#' Function to plot Varimax-rotated EOF maps and time series ---------------------------------
+plot_reof <- function(
+    reof_obj,
     which_eof = 1,
     map_type = c("correlation", "norm_anomaly", "anomaly"),
     region,
@@ -176,12 +259,16 @@ plot_eof <- function(
     palette = "BrBG"
 ) {
   
+  if (which_eof > reof_obj$n_rotate) {
+    stop(sprintf("`which_eof` (%d) exceeds `n_rotate` (%d).", which_eof, reof_obj$n_rotate))
+  }
+  
   map_type <- match.arg(map_type)
   is_continuous <- map_type != "correlation"
   akgfmaps_list <- akgfmaps::get_base_layers(select.region = region, set.crs = "EPSG:3338")
   
-  timeseries_df <- eof_obj$time_series
-  eof_mat <- eof_obj$dat
+  timeseries_df <- reof_obj$time_series
+  eof_mat <- reof_obj$dat
   pc_vec <- timeseries_df$PC[timeseries_df$EOF == paste0("X", which_eof)]
   
   eof_cor <- numeric(ncol(eof_mat))
@@ -193,9 +280,8 @@ plot_eof <- function(
     eof_pval[ii] <- ct$p.value
   }
   
-  # Spatial loading per +1 SD of normalized PC: d_k * v_k
-  # (°C for method = "mean_detrend"; Z-score / SD for method = "zscore")
-  eof_anom <- eof_obj$svd$v[, which_eof] * eof_obj$svd$d[which_eof]
+  # Spatial loading per +1 SD of normalized rotated PC (RPC)
+  eof_anom <- reof_obj$anom_patterns[, which_eof]
   eof_norm_anom <- eof_anom / max(abs(eof_anom), na.rm = TRUE)
   
   spatial_val <- switch(
@@ -205,7 +291,7 @@ plot_eof <- function(
     anomaly = eof_anom
   )
   
-  anom_label <- if (!is.null(eof_obj$method) && eof_obj$method == "mean_detrend") {
+  anom_label <- if (!is.null(reof_obj$method) && reof_obj$method == "mean_detrend") {
     "Anomaly\n(°C)"
   } else {
     "Anomaly\n(SD)"
@@ -219,8 +305,8 @@ plot_eof <- function(
   )
   
   sel_spatial <- data.frame(
-    x = eof_obj$EOFs[, "x"], 
-    y = eof_obj$EOFs[, "y"], 
+    x = reof_obj$EOFs[, "x"], 
+    y = reof_obj$EOFs[, "y"], 
     value = spatial_val,
     sig_pos = eof_pval < alpha
   )
@@ -244,13 +330,13 @@ plot_eof <- function(
     )
   }
   
-  # Position EOF label inside map: top-left for GOA, top-right for AI
+  # Position REOF label inside map: top-left for GOA, top-right for AI
   is_ai <- tolower(region) == "ai"
   eof_label_layer <- annotate(
     "text",
     x = if (is_ai) Inf else -Inf,
     y = Inf,
-    label = paste0("EOF", which_eof),
+    label = paste0("REOF", which_eof),
     hjust = if (is_ai) 1.15 else -0.15,
     vjust = 1.4,
     size = 3,
@@ -323,8 +409,10 @@ plot_eof <- function(
     geom_point() + 
     geom_hline(yintercept = 0, linetype = 2) +
     scale_x_continuous(name = "Year", breaks = seq(min(time_series$year), max(time_series$year), 4)) +
-    scale_y_continuous(name = paste0("PC", which_eof, " (", format(100 * round(eof_obj$EOF_var_expl[which_eof], 3), nsmall = 1), "%)"),
-                       labels = scales::number_format(accuracy = 0.1)) +
+    scale_y_continuous(
+      name = paste0("RPC", which_eof, " (", format(100 * round(reof_obj$EOF_var_expl[which_eof], 3), nsmall = 1), "%)"),
+      labels = scales::number_format(accuracy = 0.1)
+    ) +
     theme(panel.border = element_rect(color = "black", fill = NA),
           panel.background = element_rect(fill = NA, color = "black"),
           legend.key = element_rect(fill = NA, color = "grey70"),
@@ -428,7 +516,7 @@ plot_eof <- function(
 }
 
 
-#' Helper to build a titled multi-EOF section for a single temperature layer -----------------
+#' Helper to build a titled multi-REOF section for a single temperature layer ----------------
 build_layer_eof_panel <- function(eof_plot_list, layer_title) {
   
   n_rows <- length(eof_plot_list)
@@ -465,34 +553,46 @@ build_layer_eof_panel <- function(eof_plot_list, layer_title) {
 }
 
 
-#' Run EOF analysis and save all figure types for a region and method -----------------------
-run_region_eof_plots <- function(
+#' Run Varimax REOF analysis and save all figure types for a region and method ---------------
+run_region_reof_plots <- function(
     bt_rast,
     sst_rast,
     region,
-    bt_eofs = 1,
-    sst_eofs = 1,
+    bt_eofs = 1:3,
+    sst_eofs = 1:3,
+    bt_n_rotate = max(bt_eofs),
+    sst_n_rotate = max(sst_eofs),
     method = c("zscore", "mean_detrend"),
     height_mm = 90,
     rel_heights = c(10.45, 10.45, 2),
     palette = "BrBG"
 ) {
   method <- match.arg(method)
-  method_tag <- if (method == "zscore") "zscore" else "cov"
+  method_tag <- if (method == "zscore") "zscore_varimax" else "cov_varimax"
   reg_upper <- toupper(region)
   out_dir <- here::here("plots", reg_upper)
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
   
-  bt_eof  <- run_eof_cellwise(x = bt_rast,  selected_eof = max(bt_eofs),  method = method)
-  sst_eof <- run_eof_cellwise(x = sst_rast, selected_eof = max(sst_eofs), method = method)
+  bt_reof <- run_reof_cellwise(
+    x = bt_rast,
+    n_rotate = bt_n_rotate,
+    selected_eof = max(bt_eofs),
+    method = method
+  )
+  sst_reof <- run_reof_cellwise(
+    x = sst_rast,
+    n_rotate = sst_n_rotate,
+    selected_eof = max(sst_eofs),
+    method = method
+  )
   
   bt_years  <- as.numeric(names(bt_rast))
   sst_years <- as.numeric(names(sst_rast))
   
   # Shared symmetric limit across all BT and SST panels for raw anomaly maps
   shared_anom_limit <- max(
-    sapply(bt_eofs,  function(k) max(abs(bt_eof$svd$v[, k]  * bt_eof$svd$d[k]),  na.rm = TRUE)),
-    sapply(sst_eofs, function(k) max(abs(sst_eof$svd$v[, k] * sst_eof$svd$d[k]), na.rm = TRUE))
+    sapply(bt_eofs,  function(k) max(abs(bt_reof$anom_patterns[, k]),  na.rm = TRUE)),
+    sapply(sst_eofs, function(k) max(abs(sst_reof$anom_patterns[, k]), na.rm = TRUE))
   )
   
   map_configs <- list(
@@ -505,8 +605,8 @@ run_region_eof_plots <- function(
     cfg <- map_configs[[mtype]]
     
     bt_plots <- lapply(bt_eofs, function(k) {
-      plot_eof(
-        eof_obj = bt_eof, 
+      plot_reof(
+        reof_obj = bt_reof, 
         region = tolower(region), 
         which_eof = k,
         years = bt_years, 
@@ -518,13 +618,14 @@ run_region_eof_plots <- function(
     })
     
     sst_plots <- lapply(sst_eofs, function(k) {
-      plot_eof(
-        eof_obj = sst_eof, 
+      plot_reof(
+        reof_obj = sst_reof, 
         region = tolower(region), 
         which_eof = k,
         years = sst_years, 
         map_type = mtype,
-        cont_limit = cfg$cont_limit, show_sig = cfg$show_sig,
+        cont_limit = cfg$cont_limit, 
+        show_sig = cfg$show_sig,
         palette = palette
       )
     })
@@ -540,7 +641,7 @@ run_region_eof_plots <- function(
       rel_heights = rel_heights
     )
     
-    out_file <- file.path(out_dir, paste0("EOF_BT_SST_", reg_upper, "_", method_tag, cfg$suffix, ".png"))
+    out_file <- file.path(out_dir, paste0("REOF_BT_SST_", reg_upper, "_", method_tag, cfg$suffix, ".png"))
     png(out_file, width = 169, height = height_mm, res = 300, units = "mm")
     print(p_combined)
     dev.off()
@@ -548,19 +649,20 @@ run_region_eof_plots <- function(
   
   # Save scree plots
   p_scree <- cowplot::plot_grid(
-    bt_eof$scree_plot,
-    sst_eof$scree_plot,
+    bt_reof$scree_plot,
+    sst_reof$scree_plot,
     nrow = 2,
     labels = c("A", "B")
   )
   
-  png(file.path(out_dir, paste0(reg_upper, "_EOF_screeplots_", method_tag, ".png")),
+  png(file.path(out_dir, paste0(reg_upper, "_REOF_screeplots_", method_tag, ".png")),
       width = 120, height = 120, res = 600, units = "mm")
   print(p_scree)
   dev.off()
   
-  return(list(bt_eof = bt_eof, sst_eof = sst_eof))
+  return(list(bt_reof = bt_reof, sst_reof = sst_reof))
 }
+
 
 
 # ==============================================================================
@@ -573,36 +675,34 @@ goa_bt  <- goa_bt[[!(names(goa_bt) == "2001")]]
 goa_sst <- terra::unwrap(readRDS(here::here("output", "GOA_sst.rds")))
 goa_sst <- goa_sst[[!(names(goa_sst) == "2001")]]
 
-goa_zscore <- run_region_eof_plots(
+goa_zscore <- run_region_reof_plots(
   bt_rast = goa_bt, 
   sst_rast = goa_sst, 
   region = "GOA",
-  bt_eofs = 1, 
-  sst_eofs = 1, 
+  bt_eofs = 1:3, 
+  sst_eofs = 1:2, 
   method = "zscore",
-  height_mm = 90, 
+  height_mm = 169, 
   rel_heights = c(10.45, 10.45, 2)
 )
 
-goa_zscore$bt_eof$north_test
-goa_zscore$sst_eof$north_test
+goa_zscore$bt_reof$north_test
+goa_zscore$sst_reof$north_test
 
 # AI ----
 ai_bt  <- terra::unwrap(readRDS(here::here("output", "AI_bt.rds")))
 ai_sst <- terra::unwrap(readRDS(here::here("output", "AI_sst.rds")))
 
-ai_zscore <- run_region_eof_plots(
+ai_zscore <- run_region_reof_plots(
   bt_rast = ai_bt, 
   sst_rast = ai_sst, 
   region = "AI",
-  bt_eofs = c(1, 2),
-  sst_eofs = 1,
+  bt_eofs = 1:2,
+  sst_eofs = 1:2,
   method = "zscore",
-  height_mm = 120, 
-  rel_heights = c(10, 5.25, 2)
+  height_mm = 169, 
+  rel_heights = c(10.45, 10.45, 2)
 )
 
-ai_zscore$bt_eof$north_test
-ai_zscore$sst_eof$north_test
-
-ai_cov$bt_eof$north_test
+ai_zscore$bt_reof$north_test
+ai_zscore$sst_reof$north_test

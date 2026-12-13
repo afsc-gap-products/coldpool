@@ -13,9 +13,11 @@ if(all(survey_definition_id == 47)) {
   bt_spcov_type <- "circular"
   bt_anisotropy <- TRUE
   
-  sst_formula <- formula("SURFACE_TEMPERATURE_C ~ DEPTH_M + I(DEPTH_M^2)")
+  sst_formula <- formula("SURFACE_TEMPERATURE_C ~ I(log(DEPTH_M))")
   sst_spcov_type <- "matern"
   sst_anisotropy <- TRUE
+  subarea_levels <- c("Western Gulf of Alaska", "Eastern Gulf of Alaska") # Panel/timeseries order
+  utmcrs <- "EPSG:32605"
 }
 
 if(all(survey_definition_id == 52)) {
@@ -26,6 +28,8 @@ if(all(survey_definition_id == 52)) {
   sst_formula <- formula("SURFACE_TEMPERATURE_C ~ I(log(DEPTH_M))")
   sst_spcov_type <- "matern"
   sst_anisotropy <- TRUE
+  subarea_levels <- c("Western Aleutians", "Central Aleutians", "Eastern Aleutians") # Panel/timeseries order
+  utmcrs <- "EPSG:32660"
 }
 
 # Load spatial data that are needed to format and predict temperature within BTS areas
@@ -60,6 +64,9 @@ model_performance_table <-
   )
 
 # Predict temperatures in UTM CRS, convert back to AEA CRS -----------------------------------------
+# Filter out erroneous temperatures; all of these should now be corrected, but retaining anyway
+min_temp <- -1.8
+
 haul_data <- readRDS(here::here("data", region, paste0(region, "_akfin_haul.rds"))) |>
   dplyr::filter(GEAR_TEMPERATURE_C > min_temp)
 
@@ -98,41 +105,6 @@ for(jj in 1:length(unique_years)) {
   message(Sys.time(), " Starting ", unique_years[jj])
   
   sel_dat <- dplyr::filter(haul_data, YEAR == unique_years[jj])
-  
-  # best_bt_model <-
-  #   dplyr::filter(
-  #     model_performance_table,
-  #     YEAR == unique_years[jj],
-  #     layer == "bottom",
-  #     best == TRUE
-  #   )
-  # 
-  # best_sst_model <-
-  #   dplyr::filter(
-  #     model_performance_table,
-  #     YEAR == unique_years[jj],
-  #     layer == "surface",
-  #     best == TRUE
-  #   )
-  # 
-  # bt_mod <- 
-  #   spmodel::splm(
-  #     formula = best_bt_model$formula, 
-  #     data = sel_dat, 
-  #     spcov_type = best_bt_model$spcov_type,
-  #     anisotropy = best_bt_model$anisotropy,
-  #     estmethod = "reml"
-  #   )
-  # 
-  # sst_mod <- 
-  #   spmodel::splm(
-  #     formula = best_sst_model$formula, 
-  #     data = sel_dat, 
-  #     spcov_type = best_sst_model$spcov_type,
-  #     anisotropy = best_sst_model$anisotropy,
-  #     estmethod = "reml"
-  #   )
-  
   
   bt_mod <- 
     spmodel::splm(

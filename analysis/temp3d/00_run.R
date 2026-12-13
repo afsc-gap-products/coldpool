@@ -11,6 +11,8 @@ library(ggplot2)
 library(here)
 library(ggdendro)
 library(ragg)
+library(flextable)
+library(officer)
 
 # Get data (internal connection) ----
 # source("./R/01_get_akfin_data.R")
@@ -22,24 +24,24 @@ library(ragg)
 
 # Create GOA layers - This takes ~10 hours
 survey_definition_id <- 47
-source("./R/02_compare_models.R")
+source("02_compare_models.R")
 
 # Create AI layers - This takes ~8 hours
 survey_definition_id <- 52
-source("./R/02_compare_models.R")
+source("02_compare_models.R")
 
 # Evaluate model fit
-source("./R/03_model_fit_tables.R")
-source("./R/04_evaluate_performance.R")
+source("/03_model_fit_tables.R")
+source("04_evaluate_performance.R")
 
 
 # Create GOA layers - This takes ~12 hours
 survey_definition_id <- 47
-source("./R/05_prediction_best_models.R")
+source("/05_prediction_best_models.R")
 
 # Create AI layers - This takes ~6 hours
 survey_definition_id <- 52
-source("./R/05_prediction_best_models.R")
+source("05_prediction_best_models.R")
 
 
 
@@ -48,11 +50,13 @@ source("./R/05_prediction_best_models.R")
 #---------------------------------------------------------------------------------------------------
 
 
-source("./R/06_temperature_maps.R")
-source("./R/07_temperature_trends.R")
-source("./R/08_temperature_correlation.R")
-source("./R/09_temperature_eof.R")
-source("./R/10_temperature_cluster_with_maps.R")
+source("06_temperature_maps.R")
+source("07_temperature_trends.R")
+source("08_temperature_correlation.R")
+source("09_temperature_eof.R") # Exploratory
+source("10_temperature_eof_varimax.R")
+source("11_temperature_cluster_with_maps_polygons.R")
 
-source("./R/90_sample_size_table.R")
-source("./R/91_circulation_maps.R")
+source("90_sample_size_table.R")
+source("91_circulation_maps.R")
+

@@ -1,6 +1,6 @@
 # Setup
 
-source(here::here("R", "00_functions.R"))
+source(here::here("00_functions.R"))
 
 if(all(survey_definition_id == 47)) {
   utmcrs <- "EPSG:32605"

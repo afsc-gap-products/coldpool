@@ -13,7 +13,7 @@ library(viridis)
 library(ragg)
 
 # ==============================================================================
-# Helper functions: cluster ordering, palettes, labels, and raster -> sf polygons
+# Cluster ordering, palettes, labels, and raster -> sf polygons
 # ==============================================================================
 order_clusters_by_temp <- function(rast_stack, clust_groups) {
   yr_means <- terra::global(rast_stack, "mean", na.rm = TRUE)$mean
@@ -700,7 +700,7 @@ for (cfg in region_configs) {
   )
   
   ragg::agg_png(
-    filename = file.path(out_dir, paste0(reg, "_scree_plots.png")),
+    filename = file.path(out_dir, paste0(reg, "hclust_scree_plots.png")),
     width = cfg$scree_w, height = cfg$scree_h, units = "mm", res = 300
   )
   print(p_scree_combined)
