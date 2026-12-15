@@ -50,7 +50,7 @@ run_eof_cellwise <- function(x, selected_eof = NULL, n_eff = NULL, method = c("z
     dplyr::mutate(t = 1:nrow(E$u)) |>
     tidyr::gather(EOF, PC, -t)
   
-  # Normalized time series
+  # Normalize PC time series
   TS$nPC <- TS$PC * sqrt(n_years - 1)
   
   # Eigenvalues and variance explained by EOF

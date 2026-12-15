@@ -53,8 +53,8 @@ source("05_prediction_best_models.R")
 source("06_temperature_maps.R")
 source("07_temperature_trends.R")
 source("08_temperature_correlation.R")
-source("09_temperature_eof.R") # Exploratory
-source("10_temperature_eof_varimax.R")
+source("09_temperature_eof.R") # Preliminary analysis with unrotated EOFs
+source("10_temperature_eof_varimax.R") # Rotated EOFs
 source("11_temperature_cluster_with_maps_polygons.R")
 
 source("90_sample_size_table.R")

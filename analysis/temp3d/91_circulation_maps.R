@@ -71,6 +71,22 @@ bathy_raw <- terra::rast(
   system.file("extdata", "bathymetry.gpkg", package = "akgfmaps")
 )
 
+bathy_ext <- ext(bathy_raw) + c(0, 0, 400000, 0)
+
+bathy_raw <- terra::extend(bathy_raw, bathy_ext) 
+
+# ARDEM bathymetry for areas outside of the akgfmaps bathymetry coverage in the AI
+
+ardem <- terra::rast(here::here("data", "ARDEMv2.0.nc")) |> 
+  terra::crop(ext(120, 200, 0, 61)) |> 
+  terra::shift(dx = -360) |>
+  terra::project(bathy_raw)
+
+ardem <- terra::ifel(ardem < 0, ardem, NA)
+values(ardem) <- values(ardem) *-1
+
+bathy_raw <- terra::cover(bathy_raw, ardem, values = NA)
+
 # Classify depth breaks
 rcl_mat <- matrix(
   c(

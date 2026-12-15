@@ -560,6 +560,65 @@ loocv_summary_table <-
     GRAND_RMSPE = sprintf("%.3f", GRAND_RMSPE),
   )
 
+# Stations versus bias plots
+
+rmspe_by_year <- do.call(what = dplyr::bind_rows, args = year_out) |>
+  dplyr::mutate(LAYER = factor(LAYER, levels = c("SST", "BT")))
+
+rmspe_by_year |>
+  dplyr::group_by(REGION) |>
+  dplyr::summarise(MEAN_N = mean(N))
+
+305/383
+302/383
+
+p_rmspe_year <-
+  ggplot(data = rmspe_by_year,
+         mapping = aes(x = N, y = RMSPE)) +
+  geom_smooth(method = 'gam', linewidth = 0.8) +
+  geom_point() +
+  geom_text_repel(mapping = aes(label = YEAR),
+                  size = 2.2) +
+  facet_grid(LAYER~REGION, scales = "free") +
+  scale_x_continuous(name = "Stations (#)") +
+  scale_y_continuous(name = "RMSPE (\u00B0C)") +
+  theme_bw()# +
+  # theme(axis.title.x = element_blank(),
+  #       axis.text.x = element_blank())
+
+p_mae_year <-
+  ggplot(data = rmspe_by_year,
+         mapping = aes(x = N, y = MAE)) +
+  geom_smooth(method = 'gam', linewidth = 0.8) +
+  geom_point() +
+  geom_text_repel(mapping = aes(label = YEAR),
+                  size = 2.2) +
+  facet_grid(LAYER~REGION, scales = "free") +
+  scale_x_continuous(name = "Stations (#)") +
+  scale_y_continuous(name = "MAE (\u00B0C)") +
+  theme_bw() #+
+  # theme(axis.title.x = element_blank(),
+  #       axis.text.x = element_blank())
+
+p_bias_year <-
+  ggplot(data = rmspe_by_year,
+         mapping = aes(x = N, y = BIAS)) +
+  geom_smooth(method = 'gam', linewidth = 0.8) +
+  geom_point() +
+  geom_text_repel(mapping = aes(label = YEAR),
+                  size = 2.2) +
+  facet_grid(LAYER~REGION, scales = "free") +
+  scale_x_continuous(name = "Stations (#)") +
+  scale_y_continuous(name = "Bias (\u00B0C)") +
+  theme_bw() +
+  theme()
+
+p_stns_vs_error <- p_rmspe_year / p_mae_year / p_bias_year+ 
+  plot_layout(axes = "collect_x")
+
+png(filename = here::here("plots", "n_stations_vs_error.png"), width = 169, height = 180, units = "mm", res = 300)
+print(p_stns_vs_error)
+dev.off()
 
 # Best-fit model table
 best_model_table <-

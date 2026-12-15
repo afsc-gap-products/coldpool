@@ -10,11 +10,8 @@ run_reof_cellwise <- function(
   method <- match.arg(method)
   n_years <- dim(x)[3]
   
-  if (n_rotate < 2) {
+  if(n_rotate < 2) {
     stop("Varimax rotation requires `n_rotate >= 2`.")
-  }
-  if (n_rotate > n_years) {
-    stop("`n_rotate` cannot exceed the number of time steps (`dim(x)[3]`).")
   }
   
   dat_wide <- t(as.matrix(x))
@@ -29,12 +26,12 @@ run_reof_cellwise <- function(
   spat_mean <- apply(dat_wide, 2, mean, na.rm = TRUE)
   Zspat_detrend <- sweep(dat_wide, 2, spat_mean, "-")
   
-  if (method == "zscore") {
+  if(method == "zscore") {
     spat_sd   <- apply(dat_wide, 2, sd, na.rm = TRUE)
     Zspat_std <- sweep(Zspat_detrend, 2, spat_sd, "/")
     Zt <- Zspat_std * (1 / sqrt(n_years - 1))
     Z_for_proj <- Zspat_std
-  } else if (method == "mean_detrend") {
+  } else if(method == "mean_detrend") {
     Zt <- Zspat_detrend * (1 / sqrt(n_years - 1))
     Z_for_proj <- Zspat_detrend
   }
@@ -114,7 +111,7 @@ run_reof_cellwise <- function(
   # Orthogonal/oblique-safe variance accounted for by each rotated mode:
   ss_total <- sum(Zt^2)
   rot_ss <- numeric(n_rotate)
-  for (k in seq_len(n_rotate)) {
+  for(k in seq_len(n_rotate)) {
     # Fitted values from mode k: u_k * (u_k^T Zt / (u_k^T u_k))
     uk <- U_unit[, k]
     beta_k <- as.numeric(crossprod(uk, Zt)) / as.numeric(crossprod(uk))
@@ -126,20 +123,20 @@ run_reof_cellwise <- function(
   # Regression slope of each pixel's time series on the standardized rotated PC (nPC)
   anom_patterns <- matrix(NA_real_, nrow = n_cells, ncol = n_rotate)
   colnames(anom_patterns) <- paste0("REOF", seq_len(n_rotate))
-  for (k in seq_len(n_rotate)) {
+  for(k in seq_len(n_rotate)) {
     uk <- U_unit[, k]
     anom_patterns[, k] <- as.numeric(crossprod(uk, Z_for_proj)) / as.numeric(crossprod(uk))
   }
   
   # North et al. (1982) rule of thumb on the unrotated eigenvalue spectrum
   # (used to justify the truncation threshold `n_rotate`)
-  n_dof <- if (is.null(n_eff)) n_years else n_eff
+  n_dof <- if(is.null(n_eff)) n_years else n_eff
   n_modes <- length(eigenvalues)
   sampling_error <- eigenvalues * sqrt(2 / n_dof)
   ci_lower <- eigenvalues - sampling_error
   ci_upper <- eigenvalues + sampling_error
   
-  pair_overlap <- if (n_modes > 1) {
+  pair_overlap <- if(n_modes > 1) {
     ci_lower[-n_modes] <= ci_upper[-1]
   } else {
     logical(0)
@@ -178,7 +175,7 @@ run_reof_cellwise <- function(
       linewidth = 0.6
     ) +
     {
-      if (!is.null(selected_eof)) {
+      if(!is.null(selected_eof)) {
         geom_vline(
           xintercept = selected_eof,
           linetype = "dashed",
@@ -196,7 +193,7 @@ run_reof_cellwise <- function(
     geom_line(linewidth = 0.5, color = "grey20") +
     geom_point(size = 2, color = "grey20") +
     {
-      if (!is.null(selected_eof)) {
+      if(!is.null(selected_eof)) {
         geom_point(
           data = dplyr::filter(scree_df, EOF == selected_eof),
           size = 3.5,
@@ -292,7 +289,7 @@ plot_reof <- function(
   )
   
   anom_label <- if (!is.null(reof_obj$method) && reof_obj$method == "mean_detrend") {
-    "Anomaly\n(°C)"
+    "Anomaly\n(\u00B0C)"
   } else {
     "Anomaly\n(SD)"
   }
@@ -344,10 +341,10 @@ plot_reof <- function(
   )
   
   # Build fill layer and scale
-  if (is_continuous) {
-    max_abs <- if (!is.null(cont_limit)) {
+  if(is_continuous) {
+    max_abs <- if(!is.null(cont_limit)) {
       cont_limit
-    } else if (map_type == "norm_anomaly") {
+    } else if(map_type == "norm_anomaly") {
       1
     } else {
       max(abs(spatial_val), na.rm = TRUE)
@@ -422,7 +419,7 @@ plot_reof <- function(
           plot.background = element_rect(fill = NA, color = NA))
   
   # Make legends
-  if (is_continuous) {
+  if(is_continuous) {
     p_leg_vert <- eof_map +
       guides(
         fill = guide_colorbar(
@@ -568,7 +565,7 @@ run_region_reof_plots <- function(
     palette = "BrBG"
 ) {
   method <- match.arg(method)
-  method_tag <- if (method == "zscore") "zscore_varimax" else "cov_varimax"
+  method_tag <- if(method == "zscore") "zscore_varimax" else "cov_varimax"
   reg_upper <- toupper(region)
   out_dir <- here::here("plots", reg_upper)
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
@@ -601,7 +598,7 @@ run_region_reof_plots <- function(
     anomaly      = list(suffix = "_raw_anom",  show_sig = FALSE, cont_limit = shared_anom_limit)
   )
   
-  for (mtype in names(map_configs)) {
+  for(mtype in names(map_configs)) {
     cfg <- map_configs[[mtype]]
     
     bt_plots <- lapply(bt_eofs, function(k) {
@@ -663,11 +660,7 @@ run_region_reof_plots <- function(
   return(list(bt_reof = bt_reof, sst_reof = sst_reof))
 }
 
-
-
-# ==============================================================================
-# Load Rasters & Run Both Z-Score (Correlation) and Mean-Detrended (Covariance) EOFs
-# ==============================================================================
+# Run EOFs -----------------------------------------------------------------------------------------
 
 # GOA ----
 goa_bt  <- terra::unwrap(readRDS(here::here("output", "GOA_bt.rds")))
@@ -683,11 +676,8 @@ goa_zscore <- run_region_reof_plots(
   sst_eofs = 1:2, 
   method = "zscore",
   height_mm = 169, 
-  rel_heights = c(10.45, 10.45, 2)
+  rel_heights = c(20.9*3/5, 20.9*2/5, 2)
 )
-
-goa_zscore$bt_reof$north_test
-goa_zscore$sst_reof$north_test
 
 # AI ----
 ai_bt  <- terra::unwrap(readRDS(here::here("output", "AI_bt.rds")))
@@ -703,6 +693,3 @@ ai_zscore <- run_region_reof_plots(
   height_mm = 169, 
   rel_heights = c(10.45, 10.45, 2)
 )
-
-ai_zscore$bt_reof$north_test
-ai_zscore$sst_reof$north_test
